@@ -1,7 +1,8 @@
 /**
- * A registry bundle's Versions section and its update dialog. The section summarizes the Host's version check in one
- * row and unfolds into the newer versions; the dialog confirms one update, follows the Host's steps, and reports how
- * the update ended, including the reinstallation of the removed version after a failed installation.
+ * A registry bundle's Versions section and the update dialog. The section summarizes the Host's version check in one
+ * row and unfolds into the newer versions; the dialog confirms one update of a registry or Git copy, follows the
+ * Host's steps, and reports how the update ended, including the reinstallation of the removed version after a failed
+ * installation.
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
@@ -11,9 +12,10 @@ import type {
 import {
   Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Modal, StateDot, Tag, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import { installable, updateCandidate, type PackageView, type UpdateState, type VersionCheck } from './manager-store.ts'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { failedChange, installable, pendingUpdateBuilds, updateCandidate, type PackageView, type UpdateSource, type UpdateState, type VersionCheck } from './manager-store.ts'
 import { managementText, registryText, restartText, type Translate } from './presentation.ts'
+import { BuildApproval } from './BuildApproval.tsx'
 import css from './PluginManagerPage.module.css'
 
 /** The tone of a summary or outcome glyph. */
@@ -40,6 +42,12 @@ function checkedTime(checkedAt: number): string {
 /** The registry by name: npm's own and the mainland mirror by theirs, pnpm's own configuration as the default, any other by host. */
 function registryName(registry: Registry, t: Translate): string {
   return registryText(registry, t, null).name
+}
+
+/** Where an update installs from: the registry by name, or a pinned Git spec's repository as host and path. */
+function sourceName(source: UpdateSource, t: Translate): string {
+  if (source.kind === 'registry') return registryName(source.registry, t)
+  return source.spec.replace(/^git\+/i, '').replace(/#.*$/s, '').replace(/^[a-z]+:\/\//i, '').replace(/\.git$/i, '')
 }
 
 /** The DSH requirements an incompatible version states, as one phrase: `engines.dsh` or DSH peer ranges. */
@@ -221,7 +229,7 @@ function VersionList({ list, checkedAt, t, busy, onUpdate }: {
 }
 
 /**
- * The Versions section of an updatable bundle's page. It checks once when the page opens and folds the newer versions
+ * The Versions section of a registry bundle's page. It checks once when the page opens and folds the newer versions
  * behind a summary row.
  */
 export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdate }: {
@@ -235,9 +243,10 @@ export function VersionSection({ pkg, check, t, busy, onEnsure, onCheck, onUpdat
   readonly onUpdate: (version: string) => void
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const { name, updatable } = pkg
-  useEffect(() => { if (updatable) onEnsure(name) }, [name, updatable, onEnsure])
-  if (!updatable) return null
+  const { name } = pkg
+  const listsVersions = pkg.update === 'registry'
+  useEffect(() => { if (listsVersions) onEnsure(name) }, [name, listsVersions, onEnsure])
+  if (!listsVersions) return null
   const done = check?.phase === 'done' ? check : undefined
   const summary = summaryOf(check, t)
   const refused = done?.list.status === 'refused' ? done.list : undefined
@@ -304,14 +313,9 @@ function stepLabel(step: PluginUpdateStep, update: UpdateState, t: Translate): s
   switch (step) {
     case 'checking': return t('updateStepChecking', { version: update.to })
     case 'removing': return t('updateStepRemoving', { version: update.from })
-    case 'installing': return t('updateStepInstalling', { version: update.to, registry: registryName(update.registry, t) })
+    case 'installing': return t('updateStepInstalling', { version: update.to, source: sourceName(update.source, t) })
     case 'restoring': return t('updateStepRestoring', { version: update.from })
   }
-}
-
-/** Whether a change result left its operation undone. */
-function failed(application: PluginUpdateResult['result']['application']): boolean {
-  return application === 'failed' || application === 'cancelled'
 }
 
 /** The steps in the order the Host runs them. */
@@ -334,8 +338,8 @@ function stepState(step: PluginUpdateStep, update: UpdateState, last: boolean): 
   switch (step) {
     case 'checking': return result.step === 'check' ? 'failed' : 'done'
     case 'removing': return result.step === 'remove' ? 'failed' : 'done'
-    case 'installing': return failed(result.result.application) ? 'failed' : 'done'
-    case 'restoring': return result.restore !== undefined && failed(result.restore.application) ? 'failed' : 'done'
+    case 'installing': return failedChange(result.result) ? 'failed' : 'done'
+    case 'restoring': return result.restore !== undefined && failedChange(result.restore) ? 'failed' : 'done'
   }
 }
 
@@ -356,7 +360,7 @@ function outcomeOf(update: UpdateState, title: string, t: Translate): Omit<Summa
   const reason = (change: PluginUpdateResult['result']): string => managementText({ code: 'operation-error', ...change.error, installing: true }, t)
   if (result.step === 'check') return { ...error, title: t('updateRefused', { version: update.to }), detail: reason(result.result) }
   if (result.step === 'remove') return { ...error, title: t('updateRemoveFailed', { version: update.from }), detail: reason(result.result) }
-  if (!failed(result.result.application)) {
+  if (!failedChange(result.result)) {
     return result.result.application === 'restart-required'
       ? { tone: 'warn', glyph: <IconWarningOutlineRegular size={14} />, title: t('updateRestart', { version: update.to }), detail: restartText('restartNotice', result.result.restartReason, t) }
       : { tone: 'success', glyph: <IconCheckOutlineRegular size={14} />, title: t('updateDone', { version: update.to }), detail: t('updateDoneDetail') }
@@ -365,13 +369,20 @@ function outcomeOf(update: UpdateState, title: string, t: Translate): Omit<Summa
   if (result.restore === undefined) {
     return { ...error, title: t('updateKept', { version: update.to }), detail: t('updateKeptDetail', { from: update.from, reason: reason(result.result) }) }
   }
-  return failed(result.restore.application)
+  return failedChange(result.restore)
     ? { ...error, title: t('updateBroken'), detail: t('updateBrokenDetail', { from: update.from, to: update.to, name: title }) }
-    : { ...error, title: t('updateRestored', { version: update.from }), detail: t('updateRestoredDetail', { from: update.from, to: update.to }) }
+    : {
+      ...error, title: t('updateRestored', { version: update.from }),
+      // A typed refusal says why the target failed; pnpm's own words stay behind the output toggle.
+      detail: [
+        t('updateRestoredDetail', { from: update.from, to: update.to }),
+        ...result.result.error === undefined || result.result.error.code === 'operation-error' ? [] : [reason(result.result)],
+      ].join(t('sentenceSeparator')),
+    }
 }
 
 /** The update dialog: confirmation, then the Host's steps, then the outcome. */
-export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput }: {
+export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput, onApproveBuilds }: {
   readonly update: UpdateState
   /** The package's display title. */
   readonly title: string
@@ -379,14 +390,19 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput 
   readonly onRun: () => void
   readonly onClose: () => void
   readonly onToggleOutput: () => void
+  /** Allow the target installation's pending build scripts and run the update again. */
+  readonly onApproveBuilds: () => void
 }): ReactNode {
   const running = update.phase === 'running'
   const steps = update.result === null ? update.steps : settledSteps(update.steps, update.result)
   const outcome = update.phase === 'done' ? outcomeOf(update, title, t) : undefined
   // The failed run's own output: the target's installation, else the removal or the reinstallation.
   const output = [update.result?.result, update.result?.restore]
-    .map(change => change !== undefined && failed(change.application) ? change.packageResult?.output : undefined)
+    .map(change => change !== undefined && failedChange(change) ? change.packageResult?.output : undefined)
     .find(text => text !== undefined && text !== '')
+  const pendingBuilds = pendingUpdateBuilds(update)
+  const target = update.phase === 'done' && update.result?.step === 'install' ? update.result.result : undefined
+  const approvedBuilds = target !== undefined && !failedChange(target) ? target.approvedBuilds ?? [] : []
   return (
     <Modal
       open
@@ -394,6 +410,7 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput 
       title={t('updateTitle', { name: title })}
       closeLabel={t('close')}
       className={css.updateDialog as string}
+      contentClassName={css.updateContent as string}
       footer={update.phase === 'confirm' ? (
         <>
           <Button variant="outline" onClick={onClose}>{t('cancel')}</Button>
@@ -401,7 +418,8 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput 
         </>
       ) : running
         ? <Button variant="outline" disabled>{t('updateRunning')}</Button>
-        : <Button variant="primary" onClick={onClose}>{t('updateFinish')}</Button>}
+        // The approval's own button is the primary action while it is offered.
+        : <Button variant={pendingBuilds.length > 0 ? 'outline' : 'primary'} onClick={onClose}>{t('updateFinish')}</Button>}
     >
       <div className={css.updateBody} data-plugin-update={update.phase}>
         {update.phase === 'confirm' ? (
@@ -413,7 +431,7 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput 
             </div>
             <dl className={css.versionFact}>
               <dt>{t('updateSource')}</dt>
-              <dd>{registryName(update.registry, t)}</dd>
+              <dd>{sourceName(update.source, t)}</dd>
             </dl>
             <p className={css.updateText}>{t('updateDescription', { from: update.from, to: update.to })}</p>
           </>
@@ -428,6 +446,10 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput 
                 </span>
               </div>
             )}
+            {pendingBuilds.length > 0 ? <BuildApproval names={pendingBuilds} t={t} onApprove={onApproveBuilds} /> : null}
+            {approvedBuilds.length > 0
+              ? <p className={css.result} role="status">{t('installDoneApproved', { names: approvedBuilds.join(', ') })}</p>
+              : null}
             {output === undefined ? null : (
               <>
                 <button type="button" className={css.detailsToggle} aria-expanded={update.outputOpen} onClick={onToggleOutput}>

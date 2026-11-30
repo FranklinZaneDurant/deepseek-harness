@@ -18,7 +18,8 @@
               }
             ],
             "source": {
-              "kind": "user"
+              "kind": "user",
+              "clientTimeZone": "UTC"
             },
             "role": "user",
             "id": "{{messageId}}"
@@ -78,10 +79,48 @@
             {
               "type": "text",
               "text": "{{system}}"
+            },
+            {
+              "type": "text",
+              "text": "{{system}}"
+            },
+            {
+              "type": "text",
+              "text": "{{system}}"
+            },
+            {
+              "type": "text",
+              "text": "{{system}}"
             }
           ],
           "source": {
-            "kind": "system-prompt"
+            "kind": "system-prompt",
+            "sections": [
+              {
+                "name": "harness:identity",
+                "order": -1000,
+                "state": "active",
+                "contentIndex": 0
+              },
+              {
+                "name": "tool:jobs",
+                "order": 1600,
+                "state": "active",
+                "contentIndex": 1
+              },
+              {
+                "name": "tool:workflow",
+                "order": 2600,
+                "state": "active",
+                "contentIndex": 2
+              },
+              {
+                "name": "tool:subagent",
+                "order": 2800,
+                "state": "active",
+                "contentIndex": 3
+              }
+            ]
           },
           "id": "{{messageId}}"
         }
@@ -119,7 +158,8 @@
           }
         ],
         "source": {
-          "kind": "user"
+          "kind": "user",
+          "clientTimeZone": "UTC"
         },
         "role": "user",
         "id": "{{messageId}}"
@@ -134,7 +174,7 @@
         "content": [
           {
             "type": "text",
-            "text": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`)."
+            "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n</system-reminder>"
           }
         ],
         "source": {
@@ -202,15 +242,13 @@
             "maxTokens": true
           },
           "tools": [
-            "cordis_inspect_list",
-            "cordis_inspect_query",
+            "cordis_inspect",
             "job_kill",
             "job_list",
             "job_output",
             "snapshot_double",
             "subagent",
-            "workflow",
-            "working_directory"
+            "workflow"
           ]
         },
         "reason": "initial"
@@ -298,15 +336,13 @@
             "maxTokens": true
           },
           "tools": [
-            "cordis_inspect_list",
-            "cordis_inspect_query",
+            "cordis_inspect",
             "job_kill",
             "job_list",
             "job_output",
             "snapshot_double",
             "subagent",
-            "workflow",
-            "working_directory"
+            "workflow"
           ]
         },
         "reason": "series"
@@ -1513,7 +1549,8 @@
                   }
                 ],
                 "source": {
-                  "kind": "user"
+                  "kind": "user",
+                  "clientTimeZone": "UTC"
                 },
                 "role": "user",
                 "id": "{{messageId}}"
@@ -1610,10 +1647,48 @@
                 {
                   "type": "text",
                   "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
                 }
               ],
               "source": {
-                "kind": "system-prompt"
+                "kind": "system-prompt",
+                "sections": [
+                  {
+                    "name": "harness:identity",
+                    "order": -1000,
+                    "state": "active",
+                    "contentIndex": 0
+                  },
+                  {
+                    "name": "tool:jobs",
+                    "order": 1600,
+                    "state": "active",
+                    "contentIndex": 1
+                  },
+                  {
+                    "name": "tool:workflow",
+                    "order": 2600,
+                    "state": "active",
+                    "contentIndex": 2
+                  },
+                  {
+                    "name": "tool:subagent",
+                    "order": 2800,
+                    "state": "active",
+                    "contentIndex": 3
+                  }
+                ]
               },
               "id": "{{messageId}}"
             }
@@ -1663,7 +1738,8 @@
               }
             ],
             "source": {
-              "kind": "user"
+              "kind": "user",
+              "clientTimeZone": "UTC"
             },
             "role": "user",
             "id": "{{messageId}}"
@@ -1684,7 +1760,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`)."
+                "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n</system-reminder>"
               }
             ],
             "source": {
@@ -1764,15 +1840,13 @@
                 "maxTokens": true
               },
               "tools": [
-                "cordis_inspect_list",
-                "cordis_inspect_query",
+                "cordis_inspect",
                 "job_kill",
                 "job_list",
                 "job_output",
                 "snapshot_double",
                 "subagent",
-                "workflow",
-                "working_directory"
+                "workflow"
               ]
             },
             "reason": "initial"
@@ -1890,15 +1964,13 @@
                 "maxTokens": true
               },
               "tools": [
-                "cordis_inspect_list",
-                "cordis_inspect_query",
+                "cordis_inspect",
                 "job_kill",
                 "job_list",
                 "job_output",
                 "snapshot_double",
                 "subagent",
-                "workflow",
-                "working_directory"
+                "workflow"
               ]
             },
             "reason": "series"
@@ -2600,10 +2672,22 @@
             "version": 3,
             "mode": "continuable",
             "provider": "spawn",
-            "label": "Check direct child",
-            "agentProvider": "deepseek-official",
-            "agentModel": "smoke-model",
-            "agentReasoningEffort": "high"
+            "label": "Check direct child"
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "model/selection",
+          "seq": 1,
+          "time": 0,
+          "data": {
+            "provider": "deepseek-official",
+            "model": "smoke-model"
           }
         }
       }
@@ -2614,7 +2698,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "sandbox/mode",
-          "seq": 1,
+          "seq": 2,
           "time": 0,
           "data": {
             "mode": "danger-full-access",
@@ -2629,7 +2713,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "approval/policy",
-          "seq": 2,
+          "seq": 3,
           "time": 0,
           "data": {
             "policy": "never",
@@ -2644,7 +2728,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "permission/preset",
-          "seq": 3,
+          "seq": 4,
           "time": 0,
           "data": {
             "preset": "danger-full-access"
@@ -2658,7 +2742,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 4,
+          "seq": 5,
           "time": 0,
           "data": {
             "target": "next-step",
@@ -2688,7 +2772,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 5,
+          "seq": 6,
           "time": 0,
           "data": {
             "target": "next-turn",
@@ -2696,6 +2780,10 @@
             "inserted": [
               {
                 "content": [
+                  {
+                    "type": "text",
+                    "text": "Agent lead sent a message: "
+                  },
                   {
                     "type": "text",
                     "text": "Reply with exactly DIRECT_CHILD_OK and nothing else."
@@ -2706,7 +2794,9 @@
                   }
                 ],
                 "source": {
-                  "kind": "user"
+                  "kind": "agent-message",
+                  "form": "relay",
+                  "senderSessionId": "{{parent}}"
                 },
                 "role": "user",
                 "id": "{{messageId}}"
@@ -2729,7 +2819,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "turn/start",
-          "seq": 6,
+          "seq": 7,
           "time": 0,
           "data": {
             "turn": 1
@@ -2743,7 +2833,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 7,
+          "seq": 8,
           "time": 0,
           "data": {
             "target": "next-step",
@@ -2760,7 +2850,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 8,
+          "seq": 9,
           "time": 0,
           "data": {
             "target": "next-turn",
@@ -2880,11 +2970,211 @@
       "payload": {
         "sessionId": "{{child-1}}",
         "event": {
-          "type": "step/start",
-          "seq": 9,
+          "type": "agent/inbox/spliced",
+          "seq": 10,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "inserted": [
+              {
+                "id": "{{messageId}}",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Cancellation checkpoint probe."
+                  }
+                ],
+                "source": {
+                  "kind": "plugin:serial-created-fixture"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 11,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": "canceled"
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 12,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "inserted": [
+              {
+                "id": "{{messageId}}",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Serial agent creation completed."
+                  }
+                ],
+                "source": {
+                  "kind": "plugin:serial-created-fixture"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 13,
+          "time": 0,
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "inserted": [
+              {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Agent lead sent a message: "
+                  },
+                  {
+                    "type": "text",
+                    "text": "Reply with exactly DIRECT_CHILD_OK and nothing else."
+                  },
+                  {
+                    "type": "text",
+                    "text": "Your final answer is delivered automatically if your parent is still online. Include the result and relevant evidence in that answer; the parent does not receive your full transcript, tool output, or reasoning. If your last action is a message to your parent, the completion notice omits your final answer; include the result and relevant evidence in that message."
+                  }
+                ],
+                "source": {
+                  "kind": "agent-message",
+                  "form": "relay",
+                  "senderSessionId": "{{parent}}"
+                },
+                "role": "user",
+                "id": "{{messageId}}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "turn/end",
+          "seq": 14,
           "time": 0,
           "data": {
             "turn": 1,
+            "reason": {
+              "kind": "aborted",
+              "reason": {
+                "kind": "user"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "session.status",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "status": "idle"
+      }
+    },
+    {
+      "method": "session.status",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "status": "running"
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "turn/start",
+          "seq": 15,
+          "time": 0,
+          "data": {
+            "turn": 2
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 16,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": []
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 17,
+          "time": 0,
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": []
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-1}}",
+        "event": {
+          "type": "step/start",
+          "seq": 18,
+          "time": 0,
+          "data": {
+            "turn": 2,
             "step": 1
           }
         }
@@ -2896,10 +3186,10 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "system/message",
-          "seq": 10,
+          "seq": 19,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1,
             "message": {
               "role": "system",
@@ -2907,10 +3197,48 @@
                 {
                   "type": "text",
                   "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
                 }
               ],
               "source": {
-                "kind": "system-prompt"
+                "kind": "system-prompt",
+                "sections": [
+                  {
+                    "name": "harness:identity",
+                    "order": -1000,
+                    "state": "active",
+                    "contentIndex": 0
+                  },
+                  {
+                    "name": "tool:jobs",
+                    "order": 1600,
+                    "state": "active",
+                    "contentIndex": 1
+                  },
+                  {
+                    "name": "tool:workflow",
+                    "order": 2600,
+                    "state": "active",
+                    "contentIndex": 2
+                  },
+                  {
+                    "name": "tool:subagent",
+                    "order": 2800,
+                    "state": "active",
+                    "contentIndex": 3
+                  }
+                ]
               },
               "id": "{{messageId}}"
             }
@@ -2925,7 +3253,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "user/message",
-          "seq": 11,
+          "seq": 20,
           "time": 0,
           "data": {
             "id": "{{messageId}}",
@@ -2950,10 +3278,14 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "user/message",
-          "seq": 12,
+          "seq": 21,
           "time": 0,
           "data": {
             "content": [
+              {
+                "type": "text",
+                "text": "Agent lead sent a message: "
+              },
               {
                 "type": "text",
                 "text": "Reply with exactly DIRECT_CHILD_OK and nothing else."
@@ -2964,7 +3296,9 @@
               }
             ],
             "source": {
-              "kind": "user"
+              "kind": "agent-message",
+              "form": "relay",
+              "senderSessionId": "{{parent}}"
             },
             "role": "user",
             "id": "{{messageId}}"
@@ -2979,13 +3313,13 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "user/message",
-          "seq": 13,
+          "seq": 22,
           "time": 0,
           "data": {
             "content": [
               {
                 "type": "text",
-                "text": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nDelegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do not call `subagent` at this depth; carry out the work directly.\n\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it."
+                "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nDelegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do not call `subagent` at this depth; carry out the work directly.\n\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it. Messages from other agents begin with \"Agent <name> sent a message:\". Other user messages come from the human user, who reads this conversation directly. You can still message other agents to coordinate, but answer the human user in your reply.\n</system-reminder>"
               }
             ],
             "source": {
@@ -3010,7 +3344,7 @@
                 },
                 {
                   "name": "subagent:delegation",
-                  "text": "You are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it."
+                  "text": "You are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it. Messages from other agents begin with \"Agent <name> sent a message:\". Other user messages come from the human user, who reads this conversation directly. You can still message other agents to coordinate, but answer the human user in your reply."
                 }
               ]
             },
@@ -3027,29 +3361,28 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "request/header",
-          "seq": 14,
+          "seq": 23,
           "time": 0,
           "data": {
             "header": {
               "config": {
                 "provider": "deepseek-official",
                 "model": "smoke-model",
-                "reasoningEffort": "high",
-                "maxTokens": 256000
+                "maxTokens": 256000,
+                "reasoningEffort": "high"
               },
               "adapterDefaults": {
+                "reasoningEffort": true,
                 "maxTokens": true
               },
               "tools": [
-                "cordis_inspect_list",
-                "cordis_inspect_query",
+                "cordis_inspect",
                 "job_kill",
                 "job_list",
                 "job_output",
                 "snapshot_double",
                 "subagent",
-                "workflow",
-                "working_directory"
+                "workflow"
               ]
             },
             "reason": "initial"
@@ -3063,7 +3396,7 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "request/context",
-          "seq": 15,
+          "seq": 24,
           "time": 0,
           "data": {
             "provider": "deepseek-official",
@@ -3078,33 +3411,13 @@
       "payload": {
         "sessionId": "{{child-1}}",
         "event": {
-          "type": "session/title",
-          "seq": 16,
-          "time": 0,
-          "data": {
-            "title": "Reply with exactly DIRECT_CHILD_OK and",
-            "messageSeqs": [
-              12
-            ],
-            "source": {
-              "kind": "fallback"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.event",
-      "payload": {
-        "sessionId": "{{child-1}}",
-        "event": {
           "type": "session-log-deepseek/delivery-accepted",
-          "seq": 17,
+          "seq": 25,
           "time": 0,
           "data": {
             "sessionId": "{{child-1}}",
             "sessionFormatVersion": 4,
-            "throughSeq": 16
+            "throughSeq": 24
           }
         }
       }
@@ -3115,10 +3428,10 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "assistant/message",
-          "seq": 18,
+          "seq": 26,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1,
             "message": {
               "role": "assistant",
@@ -3229,10 +3542,10 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "step/end",
-          "seq": 19,
+          "seq": 27,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1
           }
         }
@@ -3244,10 +3557,10 @@
         "sessionId": "{{child-1}}",
         "event": {
           "type": "turn/end",
-          "seq": 20,
+          "seq": 28,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "reason": {
               "kind": "completed"
             }
@@ -3503,10 +3816,22 @@
             "version": 3,
             "mode": "continuable",
             "provider": "spawn",
-            "label": "advanced-exe-snapshot child 1",
-            "agentProvider": "deepseek-official",
-            "agentModel": "smoke-model",
-            "agentReasoningEffort": "high"
+            "label": "advanced-exe-snapshot child 1"
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "model/selection",
+          "seq": 1,
+          "time": 0,
+          "data": {
+            "provider": "deepseek-official",
+            "model": "smoke-model"
           }
         }
       }
@@ -3517,7 +3842,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "sandbox/mode",
-          "seq": 1,
+          "seq": 2,
           "time": 0,
           "data": {
             "mode": "danger-full-access",
@@ -3532,7 +3857,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "approval/policy",
-          "seq": 2,
+          "seq": 3,
           "time": 0,
           "data": {
             "policy": "never",
@@ -3547,7 +3872,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "permission/preset",
-          "seq": 3,
+          "seq": 4,
           "time": 0,
           "data": {
             "preset": "danger-full-access"
@@ -3561,7 +3886,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 4,
+          "seq": 5,
           "time": 0,
           "data": {
             "target": "next-step",
@@ -3591,7 +3916,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 5,
+          "seq": 6,
           "time": 0,
           "data": {
             "target": "next-turn",
@@ -3601,11 +3926,17 @@
                 "content": [
                   {
                     "type": "text",
+                    "text": "Agent lead sent a message: "
+                  },
+                  {
+                    "type": "text",
                     "text": "Reply with exactly WORKFLOW_CHILD_OK and nothing else."
                   }
                 ],
                 "source": {
-                  "kind": "user"
+                  "kind": "agent-message",
+                  "form": "relay",
+                  "senderSessionId": "{{parent}}"
                 },
                 "role": "user",
                 "id": "{{messageId}}"
@@ -3628,7 +3959,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "turn/start",
-          "seq": 6,
+          "seq": 7,
           "time": 0,
           "data": {
             "turn": 1
@@ -3642,7 +3973,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 7,
+          "seq": 8,
           "time": 0,
           "data": {
             "target": "next-step",
@@ -3659,7 +3990,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "agent/inbox/spliced",
-          "seq": 8,
+          "seq": 9,
           "time": 0,
           "data": {
             "target": "next-turn",
@@ -3712,11 +4043,207 @@
       "payload": {
         "sessionId": "{{child-2}}",
         "event": {
-          "type": "step/start",
-          "seq": 9,
+          "type": "agent/inbox/spliced",
+          "seq": 10,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "inserted": [
+              {
+                "id": "{{messageId}}",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Cancellation checkpoint probe."
+                  }
+                ],
+                "source": {
+                  "kind": "plugin:serial-created-fixture"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 11,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": [],
+            "outcome": "canceled"
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 12,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "inserted": [
+              {
+                "id": "{{messageId}}",
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Serial agent creation completed."
+                  }
+                ],
+                "source": {
+                  "kind": "plugin:serial-created-fixture"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 13,
+          "time": 0,
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "inserted": [
+              {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Agent lead sent a message: "
+                  },
+                  {
+                    "type": "text",
+                    "text": "Reply with exactly WORKFLOW_CHILD_OK and nothing else."
+                  }
+                ],
+                "source": {
+                  "kind": "agent-message",
+                  "form": "relay",
+                  "senderSessionId": "{{parent}}"
+                },
+                "role": "user",
+                "id": "{{messageId}}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "turn/end",
+          "seq": 14,
           "time": 0,
           "data": {
             "turn": 1,
+            "reason": {
+              "kind": "aborted",
+              "reason": {
+                "kind": "user"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "session.status",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "status": "idle"
+      }
+    },
+    {
+      "method": "session.status",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "status": "running"
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "turn/start",
+          "seq": 15,
+          "time": 0,
+          "data": {
+            "turn": 2
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 16,
+          "time": 0,
+          "data": {
+            "target": "next-step",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": []
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "agent/inbox/spliced",
+          "seq": 17,
+          "time": 0,
+          "data": {
+            "target": "next-turn",
+            "start": 0,
+            "removedCount": 1,
+            "inserted": []
+          }
+        }
+      }
+    },
+    {
+      "method": "session.event",
+      "payload": {
+        "sessionId": "{{child-2}}",
+        "event": {
+          "type": "step/start",
+          "seq": 18,
+          "time": 0,
+          "data": {
+            "turn": 2,
             "step": 1
           }
         }
@@ -3728,10 +4255,10 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "system/message",
-          "seq": 10,
+          "seq": 19,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1,
             "message": {
               "role": "system",
@@ -3739,10 +4266,48 @@
                 {
                   "type": "text",
                   "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
+                },
+                {
+                  "type": "text",
+                  "text": "{{system}}"
                 }
               ],
               "source": {
-                "kind": "system-prompt"
+                "kind": "system-prompt",
+                "sections": [
+                  {
+                    "name": "harness:identity",
+                    "order": -1000,
+                    "state": "active",
+                    "contentIndex": 0
+                  },
+                  {
+                    "name": "tool:jobs",
+                    "order": 1600,
+                    "state": "active",
+                    "contentIndex": 1
+                  },
+                  {
+                    "name": "tool:workflow",
+                    "order": 2600,
+                    "state": "active",
+                    "contentIndex": 2
+                  },
+                  {
+                    "name": "tool:subagent",
+                    "order": 2800,
+                    "state": "active",
+                    "contentIndex": 3
+                  }
+                ]
               },
               "id": "{{messageId}}"
             }
@@ -3757,7 +4322,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "user/message",
-          "seq": 11,
+          "seq": 20,
           "time": 0,
           "data": {
             "id": "{{messageId}}",
@@ -3782,17 +4347,23 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "user/message",
-          "seq": 12,
+          "seq": 21,
           "time": 0,
           "data": {
             "content": [
+              {
+                "type": "text",
+                "text": "Agent lead sent a message: "
+              },
               {
                 "type": "text",
                 "text": "Reply with exactly WORKFLOW_CHILD_OK and nothing else."
               }
             ],
             "source": {
-              "kind": "user"
+              "kind": "agent-message",
+              "form": "relay",
+              "senderSessionId": "{{parent}}"
             },
             "role": "user",
             "id": "{{messageId}}"
@@ -3807,13 +4378,13 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "user/message",
-          "seq": 13,
+          "seq": 22,
           "time": 0,
           "data": {
             "content": [
               {
                 "type": "text",
-                "text": "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nDelegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do not call `subagent` at this depth; carry out the work directly.\n\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it."
+                "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"{{cwd}}\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nDelegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do not call `subagent` at this depth; carry out the work directly.\n\nYou are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it. Messages from other agents begin with \"Agent <name> sent a message:\". Other user messages come from the human user, who reads this conversation directly. You can still message other agents to coordinate, but answer the human user in your reply.\n</system-reminder>"
               }
             ],
             "source": {
@@ -3838,7 +4409,7 @@
                 },
                 {
                   "name": "subagent:delegation",
-                  "text": "You are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it."
+                  "text": "You are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session — operations that require approval are rejected automatically. When the task needs access beyond that scope, do not retry the denied operation; state the limitation in your reply so the delegating agent can handle it. Messages from other agents begin with \"Agent <name> sent a message:\". Other user messages come from the human user, who reads this conversation directly. You can still message other agents to coordinate, but answer the human user in your reply."
                 }
               ]
             },
@@ -3855,29 +4426,28 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "request/header",
-          "seq": 14,
+          "seq": 23,
           "time": 0,
           "data": {
             "header": {
               "config": {
                 "provider": "deepseek-official",
                 "model": "smoke-model",
-                "reasoningEffort": "high",
-                "maxTokens": 256000
+                "maxTokens": 256000,
+                "reasoningEffort": "high"
               },
               "adapterDefaults": {
+                "reasoningEffort": true,
                 "maxTokens": true
               },
               "tools": [
-                "cordis_inspect_list",
-                "cordis_inspect_query",
+                "cordis_inspect",
                 "job_kill",
                 "job_list",
                 "job_output",
                 "snapshot_double",
                 "subagent",
-                "workflow",
-                "working_directory"
+                "workflow"
               ]
             },
             "reason": "initial"
@@ -3891,7 +4461,7 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "request/context",
-          "seq": 15,
+          "seq": 24,
           "time": 0,
           "data": {
             "provider": "deepseek-official",
@@ -3906,33 +4476,13 @@
       "payload": {
         "sessionId": "{{child-2}}",
         "event": {
-          "type": "session/title",
-          "seq": 16,
-          "time": 0,
-          "data": {
-            "title": "Reply with exactly WORKFLOW_CHILD_OK and",
-            "messageSeqs": [
-              12
-            ],
-            "source": {
-              "kind": "fallback"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "session.event",
-      "payload": {
-        "sessionId": "{{child-2}}",
-        "event": {
           "type": "session-log-deepseek/delivery-accepted",
-          "seq": 17,
+          "seq": 25,
           "time": 0,
           "data": {
             "sessionId": "{{child-2}}",
             "sessionFormatVersion": 4,
-            "throughSeq": 16
+            "throughSeq": 24
           }
         }
       }
@@ -3943,10 +4493,10 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "assistant/message",
-          "seq": 18,
+          "seq": 26,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1,
             "message": {
               "role": "assistant",
@@ -4057,10 +4607,10 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "step/end",
-          "seq": 19,
+          "seq": 27,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "step": 1
           }
         }
@@ -4072,10 +4622,10 @@
         "sessionId": "{{child-2}}",
         "event": {
           "type": "turn/end",
-          "seq": 20,
+          "seq": 28,
           "time": 0,
           "data": {
-            "turn": 1,
+            "turn": 2,
             "reason": {
               "kind": "completed"
             }

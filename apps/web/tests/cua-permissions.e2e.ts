@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { chromium, type Browser } from 'playwright'
@@ -31,11 +32,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const state = join(root, 'permissions.json'), audit = join(root, 'helper-events.jsonl')
   const launchApplication = { name: 'DSH Computer Use.app', path: '/Applications/DSH Computer Use.app',
     icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC' }
-  await writeFile(state, JSON.stringify({ accessibility: false, screenRecording: false, launchApplication }))
+  await writeFile(state, JSON.stringify({ platform: 'darwin' as const, accessibility: false, screenRecording: false, launchApplication }))
   await writeFile(join(root, 'observe-helper'), '')
   const fixturePatch = join(root, 'native-fixture.yml')
   // Keep the external helper override above bundle order changes when CUA is re-enabled.
-  await writeFile(fixturePatch, JSON.stringify([{ id: 'cua', config: { helperPath: helper } }]))
+  await writeFile(fixturePatch, JSON.stringify([{ id: 'cua-macos', config: { helperPath: helper } }]))
   const scaffold = await launchWebScaffold({
     profile: { packages: [{ dir: bundle, enabled: true }] },
     extraOverlayPath: fixturePatch,
@@ -54,8 +55,8 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   scaffold.ctx.approval.setPolicy(agent, 'never')
   // Application consent remains independent of the session's tool-approval policy.
   const grant = scaffold.ctx.tools.execute({ agent, signal: new AbortController().signal,
-    calls: [{ type: 'tool-call', id: ToolCallId('cua-app-approval'), name: 'run_code',
-      arguments: JSON.stringify({ code: 'return await tools.cua({ method: "getApp", params: { selector: "Fixture" } })',
+    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('cua-app-approval'), name: 'run_code',
+      arguments: JSON.stringify({ code: 'await tools.cua({ method: "getApp", params: { selector: "Fixture" } })',
         description: 'Request application access' }) }] })
   const approval = page.locator('[data-approval-key]')
   await Promise.race([approval.waitFor(), grant.then((result) => {
@@ -158,13 +159,13 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const panel = page.locator('[data-cua-settings]')
   const accessibility = panel.getByRole('group', { name: 'Accessibility', exact: true })
   await accessibility.getByRole('button', { name: 'Request permission', exact: true }).waitFor()
-  expect(await panel.getByRole('region', { name: 'Authorize computer use', exact: true }).getByRole('group').count()).toBe(4)
+  expect(await panel.getByRole('region', { name: 'System permissions', exact: true }).getByRole('group').count()).toBe(2)
   expect(await panel.getByRole('region', { name: 'Manage applications computer use can access', exact: true }).count()).toBe(1)
   await expect.poll(() => panel.locator('li img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   expect(await panel.getByText('/fixture/app', { exact: true }).count()).toBe(0)
   expect(await accessibility.getByText('DSH Computer Use.app', { exact: true }).count()).toBe(1)
-  expect(await accessibility.textContent()).toContain('In System Settings, allow')
-  expect(await accessibility.textContent()).toContain('to read interface controls, click, and type.')
+  expect(await accessibility.textContent()).toContain('Allow')
+  expect(await accessibility.textContent()).toContain('to read interface content, click, and type.')
   expect(await panel.getByRole('group', { name: 'Screen Recording', exact: true }).getByText('DSH Computer Use.app', { exact: true }).count()).toBe(1)
   await expect.poll(() => accessibility.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
@@ -201,7 +202,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await accessibility.getByRole('button', { name: 'Request permission', exact: true }).click()
   await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
   expect(await accessibility.getByRole('button', { name: 'Request permission', exact: true }).count()).toBe(1)
-  await writeFile(state, JSON.stringify({ accessibility: true, screenRecording: false, launchApplication }))
+  await writeFile(state, JSON.stringify({ platform: 'darwin' as const, accessibility: true, screenRecording: false, launchApplication }))
   // Returning from System Settings refreshes the page's native permission observation.
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
   await accessibility.getByText('Allowed', { exact: true }).waitFor()
@@ -279,9 +280,9 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
         await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
         await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
         await toggle.click()
-        await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
         const setup = page.getByRole('dialog', { name: 'Set up computer use before use', exact: true })
         await setup.getByRole('button', { name: 'Later', exact: true }).click()
+        await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
         await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
         expect(await trace.evaluate(value => value.errors)).toEqual([])
       }
@@ -297,7 +298,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     await trace.evaluate((value) => { value.stop() })
     await trace.dispose()
   }
-  await writeFile(state, JSON.stringify({ accessibility: 'unavailable', screenRecording: false }))
+  await writeFile(state, JSON.stringify({ platform: 'darwin', accessibility: 'unavailable', screenRecording: false }))
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
   const diagnostic = panel.getByRole('alert')
   await diagnostic.waitFor()
@@ -325,10 +326,46 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   }
   await expect.poll(() => rowToggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await expect.poll(() => rowToggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
-  await writeFile(state, JSON.stringify({ accessibility: false, screenRecording: false, launchApplication }))
+  await writeFile(state, JSON.stringify({ platform: 'darwin', accessibility: false, screenRecording: false, launchApplication }))
   await rowToggle.click()
   await expect.poll(() => rowToggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
   await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await diagnostic.waitFor({ state: 'hidden' })
   expect(tripwire.pageErrors).toEqual([])
+})
+
+it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows guidance without manual helper build instructions when the helper is missing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-cua-missing-helper-'))
+  const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
+  onTestFinished(async () => {
+    try { await resources.browser?.close() } finally {
+      try { await resources.scaffold?.close() } finally { await rm(root, { recursive: true, force: true }) }
+    }
+  })
+  const patch = join(root, 'missing-helper.yml')
+  const row = process.platform === 'win32' ? 'cua-windows' : 'cua-macos'
+  await writeFile(patch, JSON.stringify([{ id: row, config: { helperPath: join(root, 'missing.exe') } }]))
+  const scaffold = resources.scaffold = await launchWebScaffold({
+    profile: { packages: [{ dir: bundle, enabled: true }] }, extraOverlayPath: patch,
+  })
+  const browser = resources.browser = await chromium.launch()
+  const page = await newEnglishPage(browser)
+  await page.goto(scaffold.authenticatedUrl)
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await page.getByRole('button', { name: 'View Computer use', exact: true }).click()
+  const panel = page.locator('[data-cua-settings]')
+  const guidance = panel.locator('[data-cua-guidance]')
+  await guidance.getByRole('note').getByText('Experimental feature', { exact: true }).waitFor()
+  await guidance.getByText(/We recommend using PTC mode/).waitFor()
+  expect(await guidance.textContent()).not.toContain('pnpm run build:native')
+  expect(await guidance.textContent()).not.toContain('helperPath')
+  const preview = page.locator('[data-detail-document] img')
+  await preview.evaluate(async (image) => { await (image as HTMLImageElement).decode() })
+  const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Manage applications computer use can access' : 'System permissions', exact: true })
+  const previewBox = await preview.boundingBox(), guidanceBox = await guidance.boundingBox(), settingBox = await firstSetting.boundingBox()
+  expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(guidanceBox!.y)
+  expect(guidanceBox!.y + guidanceBox!.height).toBeLessThanOrEqual(settingBox!.y)
+  expect(await panel.getByRole('button', { name: 'Request permission', exact: true }).count()).toBe(0)
+  expect(await panel.getByRole('group', { name: 'PTC execution mode' }).count()).toBe(0)
+  expect(await panel.getByText('Default mode for new sessions', { exact: true }).count()).toBe(0)
 })

@@ -10,12 +10,14 @@
 
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  AddShareSessionsRequest,
   CreatedShare,
   CreateShareRequest,
   OwnerIdentityRequest,
   OwnerIdentityStatus,
   OwnerRelayState,
   OwnerShareList,
+  ReconnectShareRequest,
   RelayConnectivityView,
   RelayPublishView,
   SetRelayRequest,
@@ -25,6 +27,7 @@ import type {
   ShareCapabilities,
   ShareCapabilityOffers,
   SharePermissions,
+  ShareSessions,
   StopShareRequest,
   StopShareResult,
   TestPublishRequest,
@@ -41,6 +44,13 @@ export interface OwnerShares {
   create(request: CreateShareRequest): Promise<RemoteResult<CreatedShare>>
 
   /**
+   * Add source Sessions to one share this host already publishes.
+   * @param request - Share and the Sessions to add.
+   * @returns The source Sessions the share now serves.
+   */
+  addSessions(request: AddShareSessionsRequest): Promise<RemoteResult<ShareSessions>>
+
+  /**
    * Refresh titles and Relay authority, then list this host's shares.
    * @returns Every share this host publishes.
    */
@@ -52,6 +62,13 @@ export interface OwnerShares {
    * @returns Whether the Relay row still needs a retry.
    */
   stop(request: StopShareRequest): Promise<RemoteResult<StopShareResult>>
+
+  /**
+   * Reconnect an existing share without changing its link or permissions.
+   * @param request - Share to reconnect.
+   * @returns The Host's result for this connection attempt.
+   */
+  reconnect(request: ReconnectShareRequest): Promise<RemoteResult<void>>
 
   /**
    * Change one share's tier, fork switch, or both.
@@ -107,8 +124,8 @@ export interface OwnerShares {
   testRelay(): Promise<RemoteResult<RelayConnectivityView>>
 
   /**
-   * Register one throwaway share to check whether this host may publish.
-   * @param request - Session the throwaway registration names.
+   * Ask the Liveshare server whether this host may publish one Session's share.
+   * @param request - Session the check names.
    * @returns The Relay's decision about this host's credential.
    */
   testPublish(request: TestPublishRequest): Promise<RemoteResult<RelayPublishView>>

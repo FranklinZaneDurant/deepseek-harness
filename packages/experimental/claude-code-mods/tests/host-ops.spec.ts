@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import type { Message } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { ModsEngine } from '../src/engine.ts'
 import type { OpContext } from '../src/engine.ts'
 import { createHostOps, FS_MAX_BYTES, STORE_MAX_BYTES, toolCallResultOf } from '../src/host-ops.ts'
@@ -19,6 +21,7 @@ import type { AgentBinding } from '../src/host-ops.ts'
 import type { LoadedMod } from '../src/chain.ts'
 import { createToolNameAliases } from '../src/tool-names.ts'
 import { messageOf, record, requireString, stringify } from '../src/values.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /**
  * The host op table against bare and partially composed contexts: the error a
@@ -75,9 +78,9 @@ function fakeAgent(ctx: Context, overrides: { cwd?: string; model?: string; requ
     id: 'fake',
     ctx,
     options: overrides.model === undefined ? {} : { model: overrides.model },
-    session: Object.assign(Session.create(SessionId('fake'), [], {
+    session: Object.assign(Session.create(brandString<SessionId>('fake'), [], {
       version: SESSION_FORMAT_VERSION,
-      id: SessionId('fake'),
+      id: brandString<SessionId>('fake'),
       createdAt: 1,
       isSeeded: false,
       ...overrides.cwd === undefined ? {} : { cwd: overrides.cwd },
@@ -106,6 +109,15 @@ describe('values', () => {
 })
 
 describe('services a deployment did not compose', () => {
+  it('lists tools like ctx.tools, failing without a selected root', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    const { call } = await setup(ctx)
+    await expect(call('tool.list', {})).rejects.toMatchObject({ name: 'ToolRegistryUnavailableError', code: 'TOOL_REGISTRY_UNAVAILABLE' })
+  })
+
   it('names the missing service in each call', async () => {
     const { call, ctx } = await setup()
     const agent = fakeAgent(ctx)
@@ -257,7 +269,7 @@ describe('registrations outside a session', () => {
     const { call, registrations, engine } = await setup(ctx)
     await call('command.register', { name: 'Global', description: 'global command' })
     await call('tool.register', { name: 'global_tool', description: 'global tool' })
-    expect(ctx.tools.schemas().map(tool => tool.name)).toContain('mcp__unit-mod__global_tool')
+    expect(ctx.tools.getAll().map(tool => tool.name)).toContain('mcp__unit-mod__global_tool')
     expect((await call('tool.list', {}) as { name: string }[]).map(tool => tool.name)).toContain('mcp__unit-mod__global_tool')
     const agent = fakeAgent(ctx)
     expect((await call('command.list', {}, agent) as { name: string; source: string }[])).toEqual([{ name: 'global', description: 'global command', source: 'plugin' }])
@@ -265,7 +277,7 @@ describe('registrations outside a session', () => {
     expect(registrations.get('')?.size).toBe(2)
     void engine
     for (const dispose of registrations.get('') ?? []) dispose()
-    expect(ctx.tools.schemas().map(tool => tool.name)).not.toContain('mcp__unit-mod__global_tool')
+    expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('mcp__unit-mod__global_tool')
   })
 })
 
@@ -301,7 +313,7 @@ describe('the committed directory owner', () => {
     const harness = await mountAgentLoopTestHarness(ctx)
     await ctx.plugin(LocalSubprocessRuntime)
     const { call } = await setup(ctx)
-    const agent = await harness.create(SessionId('directory-owner'), {}, { cwd: origin })
+    const agent = await harness.create(brandString<SessionId>('directory-owner'), {}, { cwd: origin })
     await ctx.workingDirectory.set(agent, current)
 
     expect(await call('session.cwd', {}, agent)).toBe(current)

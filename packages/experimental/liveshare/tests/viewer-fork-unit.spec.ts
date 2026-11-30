@@ -11,7 +11,7 @@ const viewer: ShareRpcActor = { providerId: 'p', tenantId: 't', subjectId: 'alic
 const other: ShareRpcActor = { providerId: 'p', tenantId: 't', subjectId: 'bob' }
 
 const SHARE: ForkShareState = {
-  shareId: 'share-1', sessionId: 'session-1', allowsFork: true, viewerAdmitted: true, stopped: false,
+  shareId: 'share-1', sessionIds: ['session-1'], allowsFork: true, viewerAdmitted: true, stopped: false,
 }
 
 const forkAnswer = (sessionId = 'child-1', rpcId = 'rpc-1'): ViewerAnswer => ({
@@ -154,6 +154,14 @@ describe('fork preparation and admission', () => {
         status: 400,
         body: { error: 'fork-session-required', message: 'a fork request must name the session it branches from' },
       })
+    expect(h.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a viewer fork that sets an origin before reserving or dispatching it', async () => {
+    const h = harness()
+    await expect(h.fork.answerFork('share-1', '/api/session/fork', body({ origin: 'side' }), viewer))
+      .resolves.toEqual({ status: 400, body: { error: 'fork-origin-unsupported', message: 'a viewer fork cannot set an origin' } })
+    expect(h.forks.reserveOperation).not.toHaveBeenCalled()
     expect(h.dispatch).not.toHaveBeenCalled()
   })
 

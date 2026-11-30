@@ -6,7 +6,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { BundleInfo, ChangeResult, ManagementError, PluginEntryId, PluginInfo, PluginInstallRequestId } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
 import { installable, offeredRegistries, packageView, PluginManagerController, rowKey, sortPackages, updateCandidate } from '../src/client/manager-store.ts'
@@ -25,7 +25,6 @@ const BUNDLE: BundleInfo = {
   source: 'dsh-better-sidebar@^0.16.0',
   optional: false,
   removable: true,
-  updatable: false,
   rows: [{ rowId: 'sidebar', moduleName: 'dsh-better-sidebar', entryId: ROW_ENTRY }, { rowId: 'theme', moduleName: 'dsh-better-sidebar/theme' }],
   overrides: [],
 }
@@ -74,7 +73,7 @@ function deferred<T>() {
 
 /** A configuration ledger with nothing registered, as the page binds it beside the store. */
 const NO_CONFIG: HostObservable<ConfigLedger> = {
-  getSnapshot: () => ({ items: [], bundles: new Set(), rows: new Set() }),
+  getSnapshot: () => ({ items: [], bundles: new Set(), rows: new Set(), sections: [] }),
   subscribe: () => () => {},
 }
 
@@ -132,7 +131,7 @@ describe('packageView', () => {
   it('joins a bundle with the entries its rows run as', () => {
     expect(packageView(BUNDLE, PLUGINS)).toEqual({
       name: 'dsh-better-sidebar', version: '0.16.0', description: 'A sidebar.', source: 'dsh-better-sidebar@^0.16.0',
-      installed: true, official: false, availability: 'profile', optional: false, removable: true, updatable: false, enabled: false,
+      installed: true, official: false, availability: 'profile', optional: false, removable: true, enabled: false,
       rows: [
         { rowId: 'sidebar', moduleName: 'dsh-better-sidebar', entryId: ROW_ENTRY, enabled: true, phase: 'active' },
         { rowId: 'theme', moduleName: 'dsh-better-sidebar/theme', enabled: false, phase: null },
@@ -140,13 +139,13 @@ describe('packageView', () => {
     })
     // A row the inventory no longer lists, a protected row, and a bundle the Host cannot read.
     const protectedBundle: BundleInfo = {
-      name: '@deepseek-ai/dsh-base', enabled: true, installed: false, official: false, availability: 'installation', optional: false, removable: false, updatable: false, readOnlyReason: 'management-required',
+      name: '@deepseek-ai/dsh-base', enabled: true, installed: false, official: false, availability: 'installation', optional: false, removable: false, readOnlyReason: 'management-required',
       error: { code: 'operation-error', diagnostic: 'broken' },
       rows: [{ rowId: 'core', moduleName: '@deepseek-ai/dsh-base', entryId: 'include:core' as PluginEntryId }, { rowId: 'gone', moduleName: 'x', entryId: 'include:gone' as PluginEntryId }],
       overrides: [],
     }
     expect(packageView(protectedBundle, PLUGINS)).toEqual({
-      name: '@deepseek-ai/dsh-base', installed: false, official: false, availability: 'installation', optional: false, removable: false, updatable: false, enabled: true, readOnlyReason: 'management-required',
+      name: '@deepseek-ai/dsh-base', installed: false, official: false, availability: 'installation', optional: false, removable: false, enabled: true, readOnlyReason: 'management-required',
       error: { code: 'operation-error', diagnostic: 'broken' },
       rows: [
         { rowId: 'core', moduleName: '@deepseek-ai/dsh-base', entryId: 'include:core', enabled: true, phase: 'active', readOnlyReason: 'management-required' },
@@ -158,7 +157,7 @@ describe('packageView', () => {
 
 describe('sortPackages', () => {
   it('orders packages by the short name a person reads, not by the Host order or enablement', async () => {
-    const plain = { enabled: true, installed: true, official: false, availability: 'profile' as const, optional: false, removable: true, updatable: false, rows: [], overrides: [] }
+    const plain = { enabled: true, installed: true, official: false, availability: 'profile' as const, optional: false, removable: true, rows: [], overrides: [] }
     const zeta: BundleInfo = { ...plain, name: 'dsh-zeta' }
     const alpha: BundleInfo = { ...plain, name: '@acme/dsh-alpha', enabled: false }
     const views = [zeta, BUNDLE, alpha].map(bundle => packageView(bundle, PLUGINS))
@@ -513,6 +512,20 @@ describe('PluginManagerController', () => {
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'overridden', packageName: BUNDLE.name, seq: 2 }) })
   })
 
+  it('keeps a switched bundle busy until the re-read shows its new state', async () => {
+    const reread = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
+    const { plugins, face, state, controller } = bench({ setBundleEnabled: vi.fn(() => Promise.resolve(ok(APPLIED))) })
+    plugins.listBundles.mockResolvedValueOnce(ok([{ ...BUNDLE, enabled: false }])).mockReturnValueOnce(reread.promise)
+    await controller.load()
+    face.setEnabled(BUNDLE.name, true)
+    await vi.waitFor(() => { expect(plugins.listBundles).toHaveBeenCalledTimes(2) })
+    expect(state().busy).toEqual([BUNDLE.name])
+    expect(state().packages[0]?.enabled).toBe(false)
+    reread.resolve(ok([{ ...BUNDLE, enabled: true }]))
+    await vi.waitFor(() => { expect(state().busy).toEqual([]) })
+    expect(state().packages[0]?.enabled).toBe(true)
+  })
+
   it('turns a change the Host could not apply, or a refused answer, into a notice carrying its code and words', async () => {
     const { face, state, controller } = bench({
       setBundleEnabled: vi.fn()
@@ -523,11 +536,12 @@ describe('PluginManagerController', () => {
         .mockResolvedValueOnce(ok(failed({ code: 'bundle-in-use' })))
         .mockResolvedValueOnce(ok(failed()))
         .mockResolvedValueOnce(ok({ ...failed(), application: 'cancelled' }))
-        .mockResolvedValueOnce(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] }))),
+        .mockResolvedValueOnce(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] })))
+        .mockResolvedValueOnce(ok(failed({ code: 'unsupported-platform', platforms: ['darwin', 'win32'] }))),
     })
     await controller.load()
     face.setEnabled(BUNDLE.name, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'operation-error', reason: 'the tree rejected it', packageName: BUNDLE.name, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'operation-error', diagnostic: 'the tree rejected it' }, reason: 'the tree rejected it', packageName: BUNDLE.name, seq: 1 }) })
     face.setEnabled(BUNDLE.name, false)
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'disable', reason: 'offline', packageName: BUNDLE.name, seq: 2 }) })
     face.setEnabled(BUNDLE.name, true)
@@ -536,7 +550,7 @@ describe('PluginManagerController', () => {
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', reason: 'odd', packageName: BUNDLE.name, seq: 4 }) })
     // A refusal keeps its code with no words of its own; a failure without a code has neither.
     face.setEnabled(BUNDLE.name, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'bundle-in-use', reason: '', packageName: BUNDLE.name, seq: 5 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'bundle-in-use' }, reason: '', packageName: BUNDLE.name, seq: 5 }) })
     face.setEnabled(BUNDLE.name, true)
     await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'enable', reason: '', packageName: BUNDLE.name, seq: 6 }) })
     // A change the Host stopped is said in passing.
@@ -546,7 +560,13 @@ describe('PluginManagerController', () => {
     face.setEnabled(BUNDLE.name, true)
     await vi.waitFor(() => {
       expect(state().notice).toEqual({
-        kind: 'failed', action: 'enable', code: 'incompatible-version', incompatible: [INCOMPATIBLE], reason: '', packageName: BUNDLE.name, seq: 8,
+        kind: 'failed', action: 'enable', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, reason: '', packageName: BUNDLE.name, seq: 8,
+      })
+    })
+    face.setEnabled(BUNDLE.name, true)
+    await vi.waitFor(() => {
+      expect(state().notice).toEqual({
+        kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: BUNDLE.name, seq: 9,
       })
     })
     face.dismissNotice()
@@ -573,7 +593,7 @@ describe('PluginManagerController', () => {
     plugins.removeBundle.mockResolvedValueOnce(ok({ ...failed(), stage: 'remove', error: { code: 'not-removable' } }) as never)
     face.uninstall(BUNDLE.name)
     face.confirm()
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'uninstall', code: 'not-removable', reason: '', packageName: BUNDLE.name, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'uninstall', error: { code: 'not-removable' }, reason: '', packageName: BUNDLE.name, seq: 1 }) })
   })
 
   it('switches rows under their own busy keys and reports what the Host said', async () => {
@@ -590,7 +610,7 @@ describe('PluginManagerController', () => {
     gate.resolve(ok(APPLIED))
     await vi.waitFor(() => { expect(state().busy).toEqual([]) })
     face.setRowEnabled(ROW_ENTRY, true)
-    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'rowEnable', code: 'unaddressable', reason: '', packageName: ROW_ENTRY, seq: 1 }) })
+    await vi.waitFor(() => { expect(state().notice).toEqual({ kind: 'failed', action: 'rowEnable', error: { code: 'unaddressable' }, reason: '', packageName: ROW_ENTRY, seq: 1 }) })
   })
 
   it('installs a Discover spec through the dialog, asking its registry first, and reopens a hidden installation instead', async () => {
@@ -769,7 +789,7 @@ describe('PluginManagerController', () => {
 
   it('accepts a bundled package without optional version or description and reports a lost activation reply', async () => {
     const shipped: BundleInfo = { name: '@acme/shipped-exploration', installed: false, official: true, enabled: false,
-      availability: 'installation', optional: true, removable: false, updatable: false, listedByDefault: false, rows: [], overrides: [] }
+      availability: 'installation', optional: true, removable: false, listedByDefault: false, rows: [], overrides: [] }
     const { plugins, face, state, controller } = bench({
       listBundles: vi.fn(() => Promise.resolve(ok([shipped]))),
       setBundleEnabled: vi.fn(() => Promise.resolve(refused('gateway/internal', 'offline'))),
@@ -818,7 +838,7 @@ describe('PluginManagerController', () => {
     face.editInstallSpec('dsh-x')
     face.runInstall()
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: 'ERR', code: 'operation-error', kind: 'network', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR', error: { code: 'operation-error', diagnostic: 'ERR' }, kind: 'network', stage: 'install' })
     face.cancelInstall()
     expect(state().install).toMatchObject({ open: true, phase: 'idle', spec: 'dsh-x', failure: null, subject: null })
   })
@@ -1193,7 +1213,7 @@ describe('PluginManagerController', () => {
     face.enableInstalled()
     await vi.waitFor(() => { expect(state().install.open).toBe(false) })
     expect(plugins.setBundleEnabled).toHaveBeenCalledTimes(2)
-    expect(state().notice).toEqual({ kind: 'failed', action: 'enable', code: 'operation-error', reason: 'the tree rejected it', packageName: 'dsh-a', seq: 2 })
+    expect(state().notice).toEqual({ kind: 'failed', action: 'enable', error: { code: 'operation-error', diagnostic: 'the tree rejected it' }, reason: 'the tree rejected it', packageName: 'dsh-a', seq: 2 })
     expect(state().highlight).toBe('dsh-a')
 
     // An install that named no bundle has nothing to enable or mark: the screen just closes.
@@ -1230,7 +1250,7 @@ describe('PluginManagerController', () => {
       pendingBuilds: ['native'],
     }))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM_IGNORED_BUILDS', code: 'operation-error', kind: 'build-blocked', pendingBuilds: ['native'], stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM_IGNORED_BUILDS', error: { code: 'operation-error', diagnostic: 'ERR_PNPM_IGNORED_BUILDS' }, kind: 'build-blocked', pendingBuilds: ['native'], stage: 'install' })
     // The retry keeps the subject the check produced and carries the approved names under a new request id.
     face.approveBuildsAndRetry()
     const second = await started()
@@ -1304,7 +1324,7 @@ describe('PluginManagerController', () => {
     answer(ok(failed({ code: 'operation-error', diagnostic: 'ERR_PNPM' }, { exitCode: 1, output: 'ERR_PNPM', truncated: false, logPath: '/l', kind: 'network' })))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     expect(state().install.runs).toEqual([])
-    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM', code: 'operation-error', kind: 'network', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: 'ERR_PNPM', error: { code: 'operation-error', diagnostic: 'ERR_PNPM' }, kind: 'network', stage: 'install' })
     expect(state().install.subject).toEqual({ spec: 'x', ...INSPECTED })
     // A lost answer cannot establish whether the Host stopped the process.
     await installing()
@@ -1332,18 +1352,23 @@ describe('PluginManagerController', () => {
       { jobId: 'j', command: 'pnpm add x', cwd: '/p', output: 'partial', exitCode: 0 },
       { jobId: 'k', command: 'pnpm add x', cwd: '/p', output: 'open', exitCode: null },
     ])
-    expect(state().install.failure).toEqual({ reason: '', code: 'not-bundle', stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'not-bundle' }, stage: 'install' })
     // An incompatibility keeps the packages it names.
     await installing()
     answer(ok(failed({ code: 'incompatible-version', incompatible: [INCOMPATIBLE] })))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
-    expect(state().install.failure).toEqual({ reason: '', code: 'incompatible-version', incompatible: [INCOMPATIBLE], stage: 'install' })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] }, stage: 'install' })
+    // A platform refusal keeps the supported Host platforms it names.
+    await installing()
+    answer(ok(failed({ code: 'unsupported-platform', platforms: ['darwin', 'win32'] })))
+    await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
+    expect(state().install.failure).toEqual({ reason: '', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, stage: 'install' })
     // A failure the Host does not explain has neither code nor words.
     await installing()
     answer(ok(failed()))
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     expect(state().install.failure).toEqual({ reason: '', stage: 'install' })
-    expect(plugins.installBundle).toHaveBeenCalledTimes(6)
+    expect(plugins.installBundle).toHaveBeenCalledTimes(7)
     // Editing the spec after a failure starts over too.
     face.editInstallSpec('y')
     expect(state().install).toMatchObject({ phase: 'idle', spec: 'y', runs: [], failure: null })
@@ -1391,7 +1416,7 @@ describe('PluginManagerController', () => {
     face.runInstall()
     await vi.waitFor(() => { expect(state().install.phase).toBe('failed') })
     // The Host laid the failure at activation, and the details keep the run's complete log.
-    expect(state().install.failure).toEqual({ reason: 'activation refused', code: 'operation-error', stage: 'enable', enabled: true })
+    expect(state().install.failure).toEqual({ reason: 'activation refused', error: { code: 'operation-error', diagnostic: 'activation refused' }, stage: 'enable', enabled: true })
     expect(state().install.logPath).toBe(failedLog)
     // Retrying forgets the settled run's log until the next answer names its own.
     face.runInstall()
@@ -1975,7 +2000,7 @@ it('reports a successful install with only documented result fields', async () =
 
 const CATALOG: BundleInfo = {
   name: '@deepseek-ai/dsh-subagent-codex', official: true, availability: 'missing', installed: false, optional: false,
-  enabled: false, removable: false, updatable: false, rows: [], overrides: [],
+  enabled: false, removable: false, rows: [], overrides: [],
   installTarget: { spec: '@deepseek-ai/dsh-subagent-codex@2.0.0', version: '2.0.0' },
 }
 
@@ -2210,7 +2235,7 @@ it('deselects a source bundle whose target is unavailable without starting insta
 })
 
 describe('version checks and updates', () => {
-  const UPDATABLE: BundleInfo = { ...BUNDLE, updatable: true }
+  const UPDATABLE: BundleInfo = { ...BUNDLE, update: 'registry' }
   const LISTED = {
     status: 'listed' as const, installed: '0.16.0', registry: MIRROR, omitted: 0,
     attempts: [{ registry: null, problem: 'network' as const, reason: 'ETIMEDOUT' }, { registry: MIRROR }],
@@ -2257,7 +2282,7 @@ describe('version checks and updates', () => {
     await vi.waitFor(() => { expect(state().versions['dsh-a']?.phase).toBe('done') })
     await vi.waitFor(() => { expect(state().versions['dsh-better-sidebar']?.phase).toBe('done') })
     // Another surface reinstalled one package at another version and replaced the other by a linked copy.
-    listBundles.mockResolvedValue(ok([{ ...UPDATABLE, version: '0.17.0' }, { ...UPDATABLE, name: 'dsh-a', updatable: false }]))
+    listBundles.mockResolvedValue(ok([{ ...UPDATABLE, version: '0.17.0' }, { ...BUNDLE, name: 'dsh-a' }]))
     await controller.load()
     expect(state().versions).toEqual({})
   })
@@ -2269,11 +2294,35 @@ describe('version checks and updates', () => {
     const listBundles = vi.fn(() => Promise.resolve(ok([UPDATABLE, { ...UPDATABLE, name: 'dsh-a' }, { ...BUNDLE, name: 'dsh-linked' }])))
     const { face, state } = bench({ listVersions, listBundles })
     face.refresh()
+    expect(state().refreshProgress).toEqual({ phase: 'loading' })
     await vi.waitFor(() => { expect(order).toEqual(['dsh-a', 'dsh-better-sidebar']) })
     expect(state().refreshStatus).toBe('refreshing')
+    expect(state().refreshProgress).toEqual({ phase: 'checking', current: 2, total: 2 })
     last.resolve(ok(LISTED))
+    // The spinner's minimum hold no longer reports a step.
+    await vi.waitFor(() => { expect(state().refreshProgress).toBeNull() })
+    expect(state().refreshStatus).toBe('refreshing')
     await vi.waitFor(() => { expect(state().refreshStatus).toBe('idle') })
     expect(state().versions['dsh-better-sidebar']?.phase).toBe('done')
+  })
+
+  it('counts each check of a manual refresh and waits for a check another action started', async () => {
+    const answers = new Map([['dsh-a', deferred<ReturnType<typeof ok<typeof LISTED>>>()], ['dsh-better-sidebar', deferred<ReturnType<typeof ok<typeof LISTED>>>()]])
+    const listVersions = vi.fn((name: string) => answers.get(name)!.promise)
+    const listBundles = vi.fn(() => Promise.resolve(ok([UPDATABLE, { ...UPDATABLE, name: 'dsh-a' }])))
+    const { controller, face, state } = bench({ listVersions, listBundles })
+    await controller.load()
+    // The detail page starts the second package's check before the refresh reaches it.
+    face.checkVersions('dsh-better-sidebar')
+    face.refresh()
+    await vi.waitFor(() => { expect(state().refreshProgress).toEqual({ phase: 'checking', current: 1, total: 2 }) })
+    answers.get('dsh-a')!.resolve(ok(LISTED))
+    await vi.waitFor(() => { expect(state().refreshProgress).toEqual({ phase: 'checking', current: 2, total: 2 }) })
+    expect(listVersions).toHaveBeenCalledTimes(2)
+    answers.get('dsh-better-sidebar')!.resolve(ok(LISTED))
+    await vi.waitFor(() => { expect(state().refreshProgress).toBeNull() })
+    expect(state().versions['dsh-better-sidebar']?.phase).toBe('done')
+    await vi.waitFor(() => { expect(state().refreshStatus).toBe('idle') })
   })
 
   it('checks no versions after a failed refresh', async () => {
@@ -2282,6 +2331,7 @@ describe('version checks and updates', () => {
     const { face, state } = bench({ listVersions, listBundles })
     face.refresh()
     await vi.waitFor(() => { expect(state().refreshStatus).toBe('failed') })
+    expect(state().refreshProgress).toBeNull()
     expect(listVersions).not.toHaveBeenCalled()
   })
 
@@ -2299,7 +2349,8 @@ describe('version checks and updates', () => {
     await vi.waitFor(() => { expect(state().versions['dsh-better-sidebar']?.phase).toBe('done') })
     face.openUpdate('dsh-better-sidebar', '0.17.0')
     expect(state().update).toEqual({
-      packageName: 'dsh-better-sidebar', from: '0.16.0', to: '0.17.0', registry: MIRROR, phase: 'confirm', steps: [], result: null, outputOpen: false,
+      packageName: 'dsh-better-sidebar', from: '0.16.0', to: '0.17.0', source: { kind: 'registry', registry: MIRROR },
+      phase: 'confirm', steps: [], result: null, outputOpen: false,
     })
     face.closeUpdate()
     expect(state().update).toBeNull()
@@ -2340,6 +2391,37 @@ describe('version checks and updates', () => {
     expect(state().update).toBeNull()
   })
 
+  it('runs a failed update again with the build scripts its target left pending', async () => {
+    const spec = 'git+https://git.example/o/plugins.git#bbbbbbb&path:/packages/sidebar'
+    const blocked = { ...UPDATED, result: { ...UPDATED.result, application: 'failed' as const, pendingBuilds: ['native'] } }
+    const updateBundle = vi.fn()
+      .mockResolvedValueOnce(ok({ ...UPDATED, result: { ...UPDATED.result, application: 'failed' as const } }))
+      .mockResolvedValueOnce(ok(blocked))
+      .mockResolvedValueOnce(ok(UPDATED))
+    const listBundles = vi.fn(() => Promise.resolve(ok([{ ...BUNDLE, update: 'git' as const, source: 'git+https://git.example/o/plugins.git#aaaaaaa&path:/packages/sidebar' }])))
+    const { controller, face, state } = bench({ updateBundle, listBundles })
+    await controller.load()
+    face.approveUpdateBuildsAndRetry()
+    face.openGitUpdate({ packageName: 'dsh-better-sidebar', version: '0.17.0', spec })
+    // Only a confirmed update starts without approval, and only a failure with pending scripts is retried with it.
+    face.approveUpdateBuildsAndRetry()
+    expect(updateBundle).not.toHaveBeenCalled()
+    face.runUpdate()
+    await vi.waitFor(() => { expect(state().update?.phase).toBe('done') })
+    face.approveUpdateBuildsAndRetry()
+    face.closeUpdate()
+    face.openGitUpdate({ packageName: 'dsh-better-sidebar', version: '0.17.0', spec })
+    face.runUpdate()
+    await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: blocked }) })
+    face.toggleUpdateOutput()
+    face.approveUpdateBuildsAndRetry()
+    const requestId = state().update?.requestId as PluginInstallRequestId
+    expect(state().update).toMatchObject({ phase: 'running', outputOpen: false })
+    expect(updateBundle).toHaveBeenLastCalledWith('dsh-better-sidebar', '0.17.0', { spec, requestId, approvedBuilds: ['native'] })
+    await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: UPDATED }) })
+    expect(updateBundle).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps a lost update answer as unknown and ignores an answer after disposal', async () => {
     const updateBundle = vi.fn().mockResolvedValueOnce(refused('gateway/internal', 'socket closed'))
     const listVersions = vi.fn(() => Promise.resolve(ok(LISTED)))
@@ -2361,6 +2443,39 @@ describe('version checks and updates', () => {
     late.resolve(ok(UPDATED))
     await late.promise
     expect(state().update?.phase).toBe('running')
+  })
+
+  it('confirms a Git update another tab names once the list holds the package, runs it with the spec, and checks no versions', async () => {
+    const spec = 'git+https://git.example/o/plugins.git#bbbbbbb&path:/packages/sidebar'
+    const answer = deferred<ReturnType<typeof ok<typeof UPDATED>>>()
+    const updateBundle = vi.fn(() => answer.promise)
+    const listVersions = vi.fn(() => Promise.resolve(ok(LISTED)))
+    const listBundles = vi.fn(() => Promise.resolve(ok([
+      { ...BUNDLE, update: 'git' as const, source: 'git+https://git.example/o/plugins.git#aaaaaaa&path:/packages/sidebar' },
+      { ...BUNDLE, name: 'dsh-registry', update: 'registry' as const },
+    ])))
+    const { controller, face, state } = bench({ updateBundle, listVersions, listBundles })
+    const target = { packageName: 'dsh-better-sidebar', version: '0.17.0', spec }
+    // The installed version comes from the list, which holds nothing before its first read and only Git copies update so.
+    face.openGitUpdate(target)
+    expect(state().update).toBeNull()
+    await controller.load()
+    face.openGitUpdate({ ...target, packageName: 'dsh-registry' })
+    expect(state().update).toBeNull()
+    face.openGitUpdate(target)
+    expect(state().update).toEqual({
+      packageName: 'dsh-better-sidebar', from: '0.16.0', to: '0.17.0', source: { kind: 'git', spec }, phase: 'confirm', steps: [], result: null, outputOpen: false,
+    })
+    face.runUpdate()
+    const requestId = state().update?.requestId as PluginInstallRequestId
+    expect(updateBundle).toHaveBeenCalledWith('dsh-better-sidebar', '0.17.0', { spec, requestId })
+    face.openGitUpdate({ ...target, version: '1.0.0' })
+    expect(state().update).toMatchObject({ phase: 'running', to: '0.17.0' })
+    answer.resolve(ok(UPDATED))
+    await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: UPDATED }) })
+    await vi.waitFor(() => { expect(listBundles).toHaveBeenCalledTimes(2) })
+    await new Promise((resolve) => { setTimeout(resolve, 0) })
+    expect(listVersions).not.toHaveBeenCalled()
   })
 })
 

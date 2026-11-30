@@ -1,21 +1,24 @@
 - banner:
   - navigation "セッション階層": "Using ONE run_code program: run"
   - text: PTC モード
+  - button "セッションパネル"
   - button "その他の操作"
   - button "右サイドバーを開く"
   - tablist:
     - tab "チャット" [selected]
     - tab "軌跡"
   - button "その他の会話ビュー"
-- text: "Using ONE run_code program: run bash `echo CODE_ROUND_OK`, then read the file missing.txt catching its error in the program. Return an object with both outcomes. Then reply DONE and stop. {{clock}}"
+- text: "Using ONE run_code program: run bash `echo CODE_ROUND_OK`, then read the file missing.txt catching its error in the program. Use `inspect(...)` to display an object with both outcomes. Then reply DONE and stop. {{clock}}"
 - button "コピー"
 - status: 完了
 - button "完了まで {{duration}}" [expanded]
 - button "コードを実行しました、コマンドを実行しました、ファイルを読み取りました" [expanded]
 - button "コンテキスト注入 runtime-context"
+- button "コンテキスト注入 skill-catalog"
 - button "コンテキスト注入 time-context"
 - 'button "思考 The user wants me to write a single `run_code` program that:"'
-- button "コード Run bash echo and catch missing file read"
+- button "Run bash echo and catch missing file read ツール呼び出し 2 件" [expanded]
+- button "ソースコード"
 - button "Bash Echo CODE_ROUND_OK" [expanded]
 - text: 完了 workspace echo CODE_ROUND_OK
 - button "コピー"

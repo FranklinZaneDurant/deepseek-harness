@@ -12,9 +12,13 @@ struct ApplicationInfo: Sendable {
     let executablePath: String?
     let regular: Bool
     func matches(_ selector: String) -> Bool {
-        regular && name != nil && (name?.caseInsensitiveCompare(selector) == .orderedSame || bundleID == selector || String(pid) == selector
+        name?.caseInsensitiveCompare(selector) == .orderedSame || bundleID == selector || String(pid) == selector
             || (selector.hasPrefix("/") && path.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
-                == URL(fileURLWithPath: selector).resolvingSymlinksInPath().path))
+                == URL(fileURLWithPath: selector).resolvingSymlinksInPath().path)
+    }
+    /// Canonical installation selector when a bundle path is available.
+    var identity: String? {
+        path.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
     }
     var json: JSONValue {
         var value: [String: JSONValue] = ["pid": .number(Double(pid))]
@@ -26,6 +30,7 @@ struct ApplicationInfo: Sendable {
 struct ApplicationCatalogSnapshot: Sendable {
     let applications: [ApplicationInfo]
     let frontPID: Int32?
+    var selectableApplications: [ApplicationInfo] { applications.filter { $0.regular && $0.name != nil } }
     func application(_ pid: Int32) -> ApplicationInfo? { applications.first { $0.pid == pid } }
 }
 @MainActor enum ApplicationCatalog {
@@ -51,6 +56,29 @@ struct ApplicationCatalogSnapshot: Sendable {
         NSWorkspace.shared.icon(forFile: iconPath).draw(in: NSRect(x: 0, y: 0, width: 64, height: 64),
                                                    from: .zero, operation: .copy, fraction: 1)
         return bitmap.representation(using: .png, properties: [:]).map { "data:image/png;base64," + $0.base64EncodedString() }
+    }
+    /// Only return to the previous app while the application that took focus still owns it.
+    static func returnFocus(to previous: ProcessIdentity, from target: ProcessIdentity) throws -> Bool {
+        guard NativePlatform.frontPID() == target.pid else { return false }
+        try NativePlatform.verify(previous)
+        try NativePlatform.verify(target)
+        guard let app = NSRunningApplication(processIdentifier: previous.pid), !app.isHidden,
+              !app.isTerminated, app.activate(options: []) else {
+            throw NativeFailure(code: "BACKGROUND_RESTORE_UNAVAILABLE", message: "The previous application could not regain focus. Inspect the desktop before further input.")
+        }
+        return true
+    }
+    static func unhideForShow(_ owner: ProcessIdentity) throws {
+        try NativePlatform.verify(owner)
+        guard let app = NSRunningApplication(processIdentifier: owner.pid), !app.isTerminated else {
+            throw NativeFailure(code: "APP_UNAVAILABLE", message: "The application exited before it could be shown.")
+        }
+        if app.isHidden { app.unhide() }
+    }
+    static var animationDuration: Double { NSAnimationContext.current.duration }
+    static func activateForShow(_ target: ProcessIdentity, whileUsing original: ProcessIdentity) throws {
+        guard let pid = NativePlatform.frontPID(), pid == original.pid || pid == target.pid else { return }
+        try activate(target)
     }
     static func activate(_ identity: ProcessIdentity) throws {
         try NativePlatform.verify(identity)
@@ -135,12 +163,22 @@ enum NativePlatform {
         guard CGPreflightScreenCaptureAccess() else { throw NativeFailure(code: "PERMISSION_DENIED", message: "Screen Recording permission is required for the responsible host/helper") }
     }
     static func windows(allLayers: Bool = false) -> [WindowInfo] {
-        guard let rows = CGWindowListCopyWindowInfo(.excludeDesktopElements, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        let memberships = allLayers ? [:] : WindowSpaces().memberships(windowIDs: rows.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
+        let rows = windowRows().filter { allLayers || (($0[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0 }
+        return windowInfo(rows, includeSpaces: !allLayers)
+    }
+    /// App observations include floating panels and menus, with the same Space metadata as normal windows.
+    static func applicationWindows(_ pid: Int32) -> [WindowInfo] {
+        let rows = windowRows().filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }
+        return windowInfo(rows, includeSpaces: true)
+    }
+    private static func windowRows() -> [[String: Any]] {
+        CGWindowListCopyWindowInfo(.excludeDesktopElements, kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+    private static func windowInfo(_ rows: [[String: Any]], includeSpaces: Bool) -> [WindowInfo] {
+        let memberships = includeSpaces
+            ? WindowSpaces().memberships(windowIDs: rows.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }) : [:]
         return rows.compactMap { row in
-            let layer = (row[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
-            guard allLayers || layer == 0,
-                  let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+            guard let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
                   let pid = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
             let raw = row[kCGWindowBounds as String] as? [String: NSNumber] ?? [:]
             let bounds = WindowBounds(x: raw["X"]?.doubleValue ?? 0, y: raw["Y"]?.doubleValue ?? 0,
@@ -148,10 +186,21 @@ enum NativePlatform {
             return WindowInfo(windowID: id, pid: pid, appName: row[kCGWindowOwnerName as String] as? String ?? "",
                               title: row[kCGWindowName as String] as? String ?? "", bounds: bounds,
                               isOnScreen: (row[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false,
-                              onCurrentSpace: memberships[id]?.onCurrentSpace)
+                              onCurrentSpace: memberships[id]?.onCurrentSpace, layer: (row[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0)
         }
     }
     static func frontPID() -> Int32? { WindowSpaces().frontPID() }
+    /// A background window can be ordered above another app's windows without becoming its keyboard target.
+    static func foregroundAppWindow() -> (pid: Int32?, windowID: UInt32?) {
+        let pid = frontPID()
+        return (pid, pid.flatMap(topVisibleWindow))
+    }
+    static func topVisibleWindow(_ pid: Int32) -> UInt32? {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        let top = rows?.first { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
+            ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 }
+        return (top?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+    }
     /// AppKit excludes input-transparent windows and transparent regions, including system overlays.
     @MainActor static func mouseWindow(at quartzPoint: CGPoint) -> Int {
         let point = WindowGeometry.appKitPoint(quartzPoint, mainDisplayHeight: CGDisplayBounds(CGMainDisplayID()).height)

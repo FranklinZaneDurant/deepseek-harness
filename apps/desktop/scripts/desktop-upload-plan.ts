@@ -1,19 +1,22 @@
 /** Validate packaged Desktop update artifacts before any network upload begins. */
 
+import type { DesktopPackageTargetName } from './package-target.ts'
+import type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { dump, load } from 'js-yaml'
-import type { DesktopPackageTargetName } from './package-target.ts'
 import {
   desktopBuildRecordFilename,
   desktopLatestInstallerFilename,
   desktopUpdateMetadataFilename,
   resolveDesktopUploadConfig,
-} from './desktop-auto-update-environment.mjs'
+} from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
+
+export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -27,36 +30,6 @@ const TARGETS = {
   readonly os: string
 }>
 
-/** One local file and its final object metadata. */
-export interface DesktopUploadArtifact {
-  readonly path: string
-  readonly filename: string
-  readonly key: string
-  readonly contentType: string
-  /** Browser save name for fixed website downloads, preserving the validated installer basename. */
-  readonly contentDisposition?: string
-  readonly channelMetadata: boolean
-  /** Published YAML with normalized artifact URLs; binary bytes remain file-backed. */
-  readonly contents?: string
-}
-
-/** A validated installer or update upload, with any channel metadata ordered last. */
-export interface DesktopUploadPlan {
-  readonly environment: 'test' | 'production'
-  readonly target: DesktopPackageTargetName
-  readonly version: string
-  /** Update feed directory URL, or the single installer URL for a fixed download. */
-  readonly publicUrl: string
-  readonly bucket: string
-  readonly secretIdEnvName: string
-  readonly secretKeyEnvName: string
-  readonly artifacts: readonly DesktopUploadArtifact[]
-  /** Commit the artifacts were packaged from, absent for a package built before builds recorded it. */
-  readonly commit?: string
-  /** Whether that checkout carried uncommitted changes. */
-  readonly dirty?: boolean
-}
-
 /** Filesystem and environment inputs used to validate one upload. */
 export interface DesktopUploadPlanOptions {
   /** Publish only the installer at its fixed download URL, replacing the previous object. */
@@ -69,6 +42,8 @@ export interface DesktopUploadPlanOptions {
   readonly artifactsRoot?: string
   /** Original product version from a verified retained build; absent reads the checkout manifests. */
   readonly packagedProductVersion?: string
+  /** Channel marker embedded during packaging when target publication channels are selected independently. */
+  readonly packagedChannel?: 'nightly' | 'stable'
 }
 
 interface UpdateFileInfo {
@@ -215,15 +190,17 @@ export async function createDesktopUploadPlan(
     throw new Error(`desktop upload: ${targetName} package completion record holds ${recordedVersion}, which is not a build of dsh ${dshVersion}: ${
       error instanceof Error ? error.message : String(error)}`)
   }
+  const expectedPackagedChannel = options.packagedChannel ?? update.channel
   if (buildRecord.schemaVersion !== 1
     || buildRecord.target !== targetName
-    || (buildRecord.channel ?? 'nightly') !== update.channel
+    || (buildRecord.channel ?? 'nightly') !== expectedPackagedChannel
     || buildRecord.environment !== update.environment
     || buildRecord.publicUrl !== update.publicUrl) {
     throw new Error(`desktop upload: ${targetName} package completion record for ${buildVersion} does not match the ${update.environment} update destination`)
   }
 
-  const metadataFilename = desktopUpdateMetadataFilename(buildVersion, target.platform, update.channel)
+  const metadataFilename = desktopUpdateMetadataFilename(buildVersion, target.platform, expectedPackagedChannel)
+  const targetMetadataFilename = desktopUpdateMetadataFilename(buildVersion, target.platform, update.channel)
   const metadataPath = join(artifactsRoot, metadataFilename)
   let metadataValue: unknown
   try {
@@ -277,8 +254,12 @@ export async function createDesktopUploadPlan(
     files: [{ ...object(metadata.files[0], `${metadataFilename}.files[0]`), url: payloadUrl }],
     ...(metadata.path === undefined ? {} : { path: payloadUrl }),
   }
-  const channelArtifact = {
-    ...uploadArtifact(metadataPath, update.keyPrefix, 'application/yaml', true),
+  const channelArtifact: DesktopUploadArtifact = {
+    path: metadataPath,
+    filename: targetMetadataFilename,
+    key: `${update.keyPrefix}/${targetMetadataFilename}`,
+    contentType: 'application/yaml',
+    channelMetadata: true,
     contents: dump(published),
   }
   artifacts.push(channelArtifact)

@@ -101,7 +101,10 @@ export interface ViewerPluginPolicy {
 /** One owner-created share as the management panel lists it. */
 export interface OwnerShareView {
   readonly shareId: string
+  /** Primary source Session, for callers that predate `sessionIds`; derived from its first entry. */
   readonly sessionId: string
+  /** Every source Session this share serves, primary first; the authoritative list. */
+  readonly sessionIds: readonly string[]
   readonly sessionTitle: string
   readonly link: string
   readonly createdAt: string
@@ -114,6 +117,8 @@ export interface OwnerShareView {
   /** Per-plugin endpoint policies this share carries; an empty list means none. */
   readonly viewerPlugins: readonly ViewerPluginPolicy[]
   readonly online: boolean
+  /** True when automatic reconnection has stopped for this offline share. */
+  readonly reconnectStopped?: boolean
   /** Confirmed ACL scope, absent on records written before it was recorded. */
   readonly access?: ShareAccess
 }
@@ -149,9 +154,30 @@ export interface CreateShareRequest {
 export interface CreatedShare {
   readonly link: string
   readonly shareId: string
+  /** Primary source Session, for callers that predate `sessionIds`; derived from its first entry. */
   readonly sessionId: string
+  /** Every source Session this share serves, primary first; the authoritative list. */
+  readonly sessionIds: readonly string[]
   readonly sessionMode: 'view' | 'write'
   readonly access: ShareAccess
+}
+
+/** One request to add source Sessions to an existing share. */
+export interface AddShareSessionsRequest {
+  readonly shareId: string
+  /** Sessions to add; ids already served by the share are ignored. */
+  readonly sessionIds: readonly string[]
+}
+
+/** The source Sessions one share serves after an addition. */
+export interface ShareSessions {
+  readonly shareId: string
+  readonly sessionIds: readonly string[]
+}
+
+/** An existing share to reconnect without changing its link. */
+export interface ReconnectShareRequest {
+  readonly shareId: string
 }
 
 /** One stop request. */
@@ -248,7 +274,7 @@ export interface TestPublishRequest {
   readonly sessionId: string
 }
 
-/** Permission check of one throwaway registration. */
+/** Permission check of one publish: what the Liveshare server answers before the share is created. */
 export interface RelayPublishView {
   readonly ok: boolean
   readonly blocking: boolean
@@ -278,8 +304,21 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** No share this host publishes carries the requested id. */
     'liveshareShares/share-not-found': { readonly shareId: string }
+    /** The owner requested reconnection after the share's expiry. */
+    'liveshareShares/share-expired': { readonly shareId: string }
     /** A share-writing request named no share. */
     'liveshareShares/missing-share-id': Record<string, never>
+    /** An addition named no usable Session id. */
+    'liveshareShares/missing-session-ids': Record<string, never>
+    /** The composition mounts no Workspace registry, so source placement cannot be checked. */
+    'liveshareShares/workspace-unavailable': Record<string, never>
+    /** A source Session belongs to no Workspace. */
+    'liveshareShares/session-workspace-unknown': { readonly sessionId: string }
+    /** A source Session belongs to a different Workspace than the share's other sources. */
+    'liveshareShares/session-workspace-mismatch': {
+      readonly sessionId: string
+      readonly workspaceId: string
+    }
     /** A creation or publish check named no Session. */
     'liveshareShares/missing-session-id': Record<string, never>
     /** A permission update named neither the tier nor the fork switch. */
@@ -308,6 +347,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'liveshareShares/relay-unavailable': { readonly relay: string; readonly reason?: string }
     /** The owner state file could not be written; the previous record is still in force. */
     'liveshareShares/owner-state-unavailable': Record<string, never>
+    /** Another running host owns the owner state, so this host refuses to change the shares. */
+    'liveshareShares/owner-state-held': Record<string, never>
     /** A submitted capability names a plugin that offers no viewer endpoints. */
     'liveshareShares/unknown-plugin': { readonly plugin: string }
     /** A submitted policy names an endpoint the platform catalog does not offer. */

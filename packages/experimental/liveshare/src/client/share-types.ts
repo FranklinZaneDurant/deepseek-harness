@@ -12,7 +12,10 @@ export type { ViewerPluginPolicy }
 /** One owner-created share listed by the global management UI. */
 export interface OutgoingShare {
   readonly shareId: string
-  readonly sessionId: string
+  /** Primary source Session, kept for Hosts that predate `sessionIds`. */
+  readonly sessionId?: string
+  /** Every source Session this share serves, primary first; the authoritative list. */
+  readonly sessionIds?: readonly string[]
   readonly sessionTitle: string
   readonly link: string
   readonly createdAt: string
@@ -38,6 +41,8 @@ export interface OutgoingShare {
   /** ISO time after which the Relay denies viewers; absent means it never expires. */
   readonly expiresAt?: string
   readonly online: boolean
+  /** True when this share has exhausted its automatic reconnect budget. */
+  readonly reconnectStopped?: boolean
   readonly access?: unknown
 }
 

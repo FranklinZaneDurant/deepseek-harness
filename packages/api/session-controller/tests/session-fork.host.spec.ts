@@ -8,10 +8,11 @@ import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-ag
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
-import { ToolCallId, createMessage, createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import SessionStore, { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import { SessionPersistenceRevision, type SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionPersistenceRevision, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
@@ -31,10 +32,10 @@ function request<P>(payload: P): P {
 async function composed(workspaces: readonly Workspace[] = []): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(AgentRegistry)
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
@@ -65,7 +66,7 @@ async function liveAgent(
   id: string,
   turns: number,
   tail: Tail = 'none',
-  lineage: { parentSession?: SessionId; origin?: 'subagent' } = {},
+  lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side' } = {},
 ): Promise<Session> {
   const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj', ...lineage } })
   for (let turn = 1; turn <= turns; turn++) {
@@ -114,7 +115,7 @@ describe('sessions.fork', () => {
       await detach()
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
-        revision: SessionPersistenceRevision('test:cold-source'),
+        revision: brandString<SessionPersistenceRevision>('test:cold-source'),
         ...status === undefined ? {} : { formatStatus: status },
       }
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
@@ -145,7 +146,7 @@ describe('sessions.fork', () => {
       const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
-        revision: SessionPersistenceRevision('test:requires-migration'),
+        revision: brandString<SessionPersistenceRevision>('test:requires-migration'),
         formatStatus: 'migration-required',
       }
       const stat = vi.fn(async () => snapshot)
@@ -161,6 +162,30 @@ describe('sessions.fork', () => {
       expect(open).not.toHaveBeenCalled()
       expect(observe).not.toHaveBeenCalled()
       expect(create).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('shares the whole selected prefix of a live observation, which carries no persisted count', async () => {
+    const ctx = await composed()
+    try {
+      const source = ctx.sessions.create(sid('unreported-source'), { meta: { cwd: '/proj' } })
+      source.append('turn/start', { turn: 1 })
+      source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
+      vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementation(async (...args) => {
+        const observation = await observe(...args)
+        expect(observation.persistedEventCount).toBeUndefined()
+        return observation
+      })
+      const create = vi.spyOn(ctx.agents, 'create')
+
+      const result = await (await remote(ctx)).fork({ sessionId: source.id, allowMigration: false })
+
+      if (!result.ok) throw result.error
+      expect(create.mock.calls[0]?.[0].parentSource).toMatchObject({ sessionId: source.id, endSeq: 2 })
+      expect(ctx.sessions.get(result.value.sessionId)?.inheritedEventCount).toBe(2)
     } finally {
       await ctx.fiber.dispose()
     }
@@ -193,7 +218,7 @@ describe('sessions.fork', () => {
       const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
-        revision: SessionPersistenceRevision('test:attaching-source'),
+        revision: brandString<SessionPersistenceRevision>('test:attaching-source'),
         formatStatus: 'migration-required',
       }
       const entered = Promise.withResolvers<undefined>()
@@ -251,6 +276,7 @@ describe('sessions.fork', () => {
       await mountAgentLoopTestDependencies(ctx)
       const harness = await mountAgentLoopTestHarness(ctx)
       await ctx.plugin(TokenMeter)
+      await installSessionReadTestServices(ctx)
       const compact = new BasicCompactionEngine(ctx, { auto: false })
       const adapter = new MockAdapter([
         textResponse('reply'), textResponse('checkpoint'), textResponse('continued'),
@@ -340,17 +366,33 @@ describe('sessions.fork', () => {
     ])
     expect(child?.header.parentSession).toBeUndefined()
     expect(child?.header.cwd).toBe('/proj')
+    expect(child?.header.origin).toBeUndefined()
     await ctx.fiber.dispose()
   })
 
-  it('attaches a subagent fork to its nearest workspace-owning ancestor', async () => {
-    const accounted: SessionId[] = []
-    const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>()
-      .mockResolvedValue(undefined)
+  it('records a requested side origin and its source on the child header', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-source', 2)
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2, origin: 'side' }))
+    expect(response.ok ? null : response.error).toBeNull()
+    if (!response.ok) return
+    expect(ctx.sessions.get(response.value.sessionId)?.header).toMatchObject({ origin: 'side', parentSession: source.id, isSeeded: true })
+    await ctx.fiber.dispose()
+  })
+
+  /** A Workspace stub that records attachments; `accounted` lists the Sessions it already owns. */
+  function attachingWorkspace(accounted: SessionId[]) {
+    const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>().mockResolvedValue(undefined)
     const workspace = {
       sessionIds: accounted,
       attachSession,
     } as unknown as Workspace
+    return { attachSession, workspace }
+  }
+
+  it('attaches a subagent fork to its nearest workspace-owning ancestor', async () => {
+    const accounted: SessionId[] = []
+    const { attachSession, workspace } = attachingWorkspace(accounted)
     const ctx = await composed([workspace])
     const owner = await liveAgent(ctx, 'session-owner', 1)
     accounted.push(owner.id)
@@ -383,6 +425,30 @@ describe('sessions.fork', () => {
     })
     expect(ctx.sessions.get(response.value.sessionId)?.header.origin).toBeUndefined()
     expect(ctx.sessions.get(response.value.sessionId)?.header.parentSession).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('attaches a fork of an unattached side conversation to its source workspace', async () => {
+    const accounted: SessionId[] = []
+    const { attachSession, workspace } = attachingWorkspace(accounted)
+    const ctx = await composed([workspace])
+    const owner = await liveAgent(ctx, 'session-owner', 1)
+    accounted.push(owner.id)
+    // A side conversation whose own Workspace attachment did not happen still forks into its source's Workspace.
+    const side = await liveAgent(ctx, 'session-side', 1, 'none', { parentSession: owner.id, origin: 'side' })
+    vi.spyOn(ctx.sessionQuery, 'traceSession').mockResolvedValue({
+      target: { header: side.header, live: true, persisted: false },
+      ancestors: [{ header: owner.header, live: true, persisted: false }],
+      descendants: [],
+      complete: true,
+      root: { header: owner.header, live: true, persisted: false },
+    })
+
+    const response = await (await remote(ctx)).fork(request({ sessionId: side.id }))
+
+    expect(response.ok ? undefined : response.error).toBeUndefined()
+    if (!response.ok) return
+    expect(attachSession).toHaveBeenCalledWith(response.value.sessionId)
     await ctx.fiber.dispose()
   })
 
@@ -498,6 +564,37 @@ describe('sessions.fork', () => {
     }
   })
 
+  it('refuses a side conversation of a subagent Session without creating a child', async () => {
+    const ctx = await composed()
+    try {
+      const source = await liveAgent(ctx, 'session-subagent-source', 1, 'none', { parentSession: sid('session-parent'), origin: 'subagent' })
+      const before = ctx.sessions.list().length
+
+      const response = await (await remote(ctx)).fork(request({ sessionId: source.id, origin: 'side' }))
+
+      expect(response).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+      expect(ctx.sessions.list()).toHaveLength(before)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('validates the request before the migration preflight reads storage', async () => {
+    const ctx = await composed()
+    try {
+      const stat = vi.fn(() => Promise.reject(new Error('unexpected metadata read')))
+      ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
+      // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
+      await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, origin: 'subagent' })))
+        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+      await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, atSeq: -1 })))
+        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+      expect(stat).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('rejects invalid fork anchors before reading or creating a Session', async () => {
     const ctx = await composed()
     const proxy = await remote(ctx)
@@ -506,6 +603,9 @@ describe('sessions.fork', () => {
       await expect(proxy.fork(request({ sessionId: sid('missing'), atSeq })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     }
+    // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
+    await expect(proxy.fork(request({ sessionId: sid('missing'), origin: 'subagent' })))
+      .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     expect(ctx.sessions.list()).toEqual([])
     await ctx.fiber.dispose()
   })
@@ -565,7 +665,7 @@ describe('sessions.fork', () => {
   it('repairs a cold open-step cut without resuming its Agent', async () => {
     const ctx = await composed()
     const sourceId = sid('session-cold-mid-turn')
-    const callId = ToolCallId('cold-dangling')
+    const callId = brandString<ToolCallId>('cold-dangling')
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: sourceId, createdAt: 1, cwd: '/proj', isSeeded: false }
     const events = [
       { type: 'turn/start', seq: 0, time: 1, data: { turn: 1 } },
@@ -648,7 +748,7 @@ describe('sessions.fork', () => {
         config: {
           provider: 'inherited-provider',
           model: 'inherited-model',
-          reasoningEffort: ReasoningEffortId('high'),
+          reasoningEffort: brandString<ReasoningEffortId>('high'),
         },
       },
       reason: 'initial',

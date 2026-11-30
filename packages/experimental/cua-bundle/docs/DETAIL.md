@@ -1,1 +1,1 @@
-![An instruction to add meeting notes, with the notes entered in the macOS Notes app](preview.svg)
+![An automated cursor operating a selected task window amid other desktop windows](preview.svg)

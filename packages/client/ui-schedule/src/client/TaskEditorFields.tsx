@@ -1,14 +1,14 @@
 /** Fields shared by manual creation and editing inside the existing Rules view. */
 import type { ReactNode } from 'react'
 import { useId, useRef, useState } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ScheduleCatalogEntry, SchedulePatch, ScheduleTargetRequest } from '@deepseek-ai/dsh-schedule/client'
 import { Cron, RRule } from '@deepseek-ai/dsh-util-time'
 import clsx from 'clsx'
 import { DEFAULT_WORKSPACE_DIRECTORY, workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
-import { IconClockOutlineRegular, Input, PathLabel } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconClockOutlineRegular, Input, PathLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ClockPicker } from './ClockPicker.tsx'
 import { DatePicker } from './DatePicker.tsx'
 import { defaultTiming, rruleFromDraft, timingFromDraft, timingFromRecord } from './editor-timing.ts'
@@ -121,12 +121,17 @@ export function draftTarget(draft: TaskEditorDraft, original?: ScheduleCatalogEn
   return { kind: draft.target, create }
 }
 
-/** Render manual creation and inline edits with the existing task rule controls. */
-export function TaskEditorFields({ draft, onChange, projects, disabled, original, t }: {
+/**
+ * Render manual creation and inline edits with the existing task rule controls.
+ * @param props.disabled - whether the fields reject input.
+ * @param props.held - whether a disabled state keeps the enabled look because it lasts only one brief request.
+ */
+export function TaskEditorFields({ draft, onChange, projects, disabled, held, original, t }: {
   readonly draft: TaskEditorDraft
   readonly onChange: (draft: TaskEditorDraft) => void
   readonly projects: ProjectChoices
   readonly disabled: boolean
+  readonly held: boolean
   readonly original?: ScheduleCatalogEntry | undefined
   readonly t: PropsLocale<'schedule.manager'>['t']
 }): ReactNode {
@@ -135,8 +140,8 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, original
   const dateAnchor = useRef<HTMLButtonElement>(null)
   const clockAnchor = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const dateAnchorName = `--dsh-schedule-date-${id.replaceAll(':', '')}`
-  const clockAnchorName = `--dsh-schedule-clock-${id.replaceAll(':', '')}`
+  const dateAnchorName = `--dsh-schedule-date-${id.replace(/[^\w-]/g, '')}`
+  const clockAnchorName = `--dsh-schedule-clock-${id.replace(/[^\w-]/g, '')}`
   const rowId = (name: string): string => `${id}-${name}`
   const change = (patch: Partial<TaskEditorDraft>): void => { onChange({ ...draft, ...patch }) }
   const clock = draft.frequency === 'daily' ? `${draft.dailyTime}:00` : draft.start.slice(11)
@@ -157,7 +162,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, original
     id: choice.value, label: <span className={css.workspaceMenuItem}><span>{choice.label}</span>
       <PathLabel path={choice.value} className={css.workspaceMenuPath} /></span>,
   }))
-  return <fieldset disabled={disabled} className={css.taskEditor} onKeyDownCapture={(event) => {
+  return <fieldset disabled={disabled} className={held ? `${css.taskEditor} ${css.editorHeld}` : css.taskEditor} onKeyDownCapture={(event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !dateOpen && !clockOpen) return
     event.preventDefault(); event.stopPropagation()
     if (dateOpen) { setDateOpen(false); dateAnchor.current?.focus() }

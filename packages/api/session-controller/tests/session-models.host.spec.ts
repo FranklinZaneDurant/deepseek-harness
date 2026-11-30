@@ -13,7 +13,8 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { LlmAdapter, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions, LlmCallConfigAdapterDefaults, LlmModelInfo,
   LlmModelReasoningInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk,
@@ -78,11 +79,11 @@ class CatalogAdapter extends LlmAdapter {
 
 const REASONING: LlmModelReasoningInfo = {
   efforts: [
-    { id: ReasoningEffortId('off'), name: 'Off' },
-    { id: ReasoningEffortId('high'), name: 'High' },
-    { id: ReasoningEffortId('max'), name: 'Max' },
+    { id: brandString<ReasoningEffortId>('off'), name: 'Off' },
+    { id: brandString<ReasoningEffortId>('high'), name: 'High' },
+    { id: brandString<ReasoningEffortId>('max'), name: 'Max' },
   ],
-  defaultEffort: ReasoningEffortId('high'),
+  defaultEffort: brandString<ReasoningEffortId>('high'),
 }
 
 async function harness(logged?: {
@@ -96,9 +97,9 @@ async function harness(logged?: {
   sessionId: SessionId
 }> {
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   ctx.llm.registerAdapter(['deepseek-official'], new CatalogAdapter('DeepSeek', [
     { provider: 'deepseek-official', id: 'deepseek-chat', name: 'DeepSeek Chat' },
@@ -359,7 +360,18 @@ describe('Web session model selection', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
-  it.each([false, true])('account login replaces a saved default only without another API key: %s', async (configuredKey) => {
+  it.each([
+    { outcome: 'replaces a default of another provider', configuredKey: false, saved: { provider: 'removed', model: 'saved' }, replaced: true },
+    { outcome: 'keeps the default when another API key is configured', configuredKey: true, saved: { provider: 'removed', model: 'saved' }, replaced: false },
+    {
+      outcome: 'keeps a listed account model with its effort', configuredKey: false, replaced: false,
+      saved: { provider: 'deepseek-account', model: 'second-model', reasoningEffort: brandString<ReasoningEffortId>('max') },
+    },
+    {
+      outcome: 'replaces an account model the account no longer lists', configuredKey: false, replaced: true,
+      saved: { provider: 'deepseek-account', model: 'delisted-model', reasoningEffort: brandString<ReasoningEffortId>('max') },
+    },
+  ])('account login $outcome', async ({ configuredKey, saved, replaced }) => {
     const { configurationFixture } = await import('../../../settings/settings/tests/configuration-fixture.ts')
     const configured = await configurationFixture({ hmr: false })
     const { ctx } = await harness(undefined, configured.ctx)
@@ -377,15 +389,15 @@ describe('Web session model selection', () => {
       ns: 'first' as never, autoGenerate: false, schema: {}, revision: 0, applies: 'live',
       value: { providers: { custom: { apiKeyEnv: 'CUSTOM_API_KEY', models: [] } } },
     }])
-    await ctx.agentDefaultModel.saveSelection({ provider: 'removed', model: 'saved' })
+    await ctx.agentDefaultModel.saveSelection(saved)
     const controller = await createSessionTestController(ctx, {
       defaultModelSelection: () => ctx.agentDefaultModel.currentSelection(), cwd: '/tmp',
     })
     await controller.initializeDefaultModel()
     expect(describe).toHaveBeenCalledWith('CUSTOM_API_KEY')
-    expect(ctx.agentDefaultModel.currentSelection()).toEqual(configuredKey
-      ? { provider: 'removed', model: 'saved' }
-      : { provider: 'deepseek-account', model: 'first-model', reasoningEffort: 'high' })
+    expect(ctx.agentDefaultModel.currentSelection()).toEqual(replaced
+      ? { provider: 'deepseek-account', model: 'first-model', reasoningEffort: 'high' }
+      : saved)
     await ctx.fiber.dispose()
   })
 
@@ -393,7 +405,7 @@ describe('Web session model selection', () => {
     const { ctx, sessionId } = await harness({
       provider: 'deepseek-official',
       model: 'private-preview',
-      reasoningEffort: ReasoningEffortId('max'),
+      reasoningEffort: brandString<ReasoningEffortId>('max'),
     })
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp' })
 
@@ -437,7 +449,7 @@ describe('Web session model selection', () => {
     ctx.llm.registerAdapter(['described-reasoning'], new CatalogAdapter('Described Reasoning', [
       { provider: 'described-reasoning', id: 'reasoning-model', name: 'Reasoning Model' },
     ], {
-      efforts: [{ id: ReasoningEffortId('high'), name: 'High', description: 'More thinking' }],
+      efforts: [{ id: brandString<ReasoningEffortId>('high'), name: 'High', description: 'More thinking' }],
     }))
     ctx.llm.registerAdapter(['string-failure'], new class extends CatalogAdapter {
       override listModels(): Promise<readonly LlmModelInfo[]> {
@@ -569,7 +581,7 @@ describe('Web session model selection', () => {
     expect(agent.model.current()).toEqual(stored)
     stored = { provider: 'deepseek-official', model: 'deepseek-reasoner' }
     expect(agent.model.current()).toEqual(stored)
-    const selection = { ...stored, reasoningEffort: ReasoningEffortId('high') }
+    const selection = { ...stored, reasoningEffort: brandString<ReasoningEffortId>('high') }
     // The explicit selection is identical to the live fallback, including effort.
     stored = selection
     expectValue(await remote.selectModel({ sessionId: first.sessionId, ...selection }))
@@ -601,7 +613,7 @@ describe('Web session model selection', () => {
     const { ctx, agent } = await harness({
       provider: 'deepseek-official',
       model: 'deepseek-chat',
-      reasoningEffort: ReasoningEffortId('high'),
+      reasoningEffort: brandString<ReasoningEffortId>('high'),
       adapterDefaults: { reasoningEffort: true },
     })
     await createSessionTestRemote(ctx, {

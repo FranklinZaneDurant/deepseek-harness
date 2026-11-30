@@ -62,6 +62,63 @@ afterEach(() => {
 })
 
 describe('shared config schema catalog', () => {
+  it.each([false, true])('checks imported object fields and spread overrides (invalid=%s)', (invalid) => {
+    const { root, write } = fixture(`
+import Schema from '@deepseek-ai/schemastery'
+export interface BrowserConfig {
+  /** Shared switch. */
+  enabled: boolean
+  /** Provider-owned nested fields. */
+  nested: { /** Current nested setting. */ current: string }
+}
+export const Fields = { enabled: Schema.boolean(), nested: Schema.object({ retired: Schema.string() }) ${invalid ? ', hidden: Schema.string()' : ''} }
+export const Shared = Schema.object(Fields)
+`)
+    write('packages/test/provider/src/index.ts', `
+import Schema from '@deepseek-ai/schemastery'
+import { Fields, type BrowserConfig } from '@test/runtime/config'
+export type Config = BrowserConfig
+export const Config = Schema.object({ ...Fields, nested: Schema.object({ current: Schema.string() }) })
+export function apply(ctx: unknown, config: Config): void {}
+`)
+    if (invalid) expect(() => collectConfigCatalog(root)).toThrow("schema validates key 'hidden'")
+    else expect(new Set(collectConfigCatalog(root).find(entry => entry.pkg === '@test/provider')?.schemaKeys))
+      .toEqual(new Set(['enabled', 'nested', 'nested.current']))
+  })
+
+  it('classifies a package by its hand-written src/index.js Host entry', () => {
+    const { root, write } = fixture()
+    write('packages/test/library/package.json', JSON.stringify({
+      name: '@test/library', exports: { '.': { types: './lib/types/client/index.d.ts', default: './lib/index.js' } },
+    }))
+    write('packages/test/library/src/client/index.ts', 'export const value = 1\n')
+    write('packages/test/library/src/index.js', 'export function apply() {}\n')
+
+    const entry = collectConfigCatalog(root).find(candidate => candidate.pkg === '@test/library')
+    expect(entry).toMatchObject({ entry: 'packages/test/library/src/index.js', kind: 'no-config' })
+  })
+
+  it('rejects a package whose ./src/index.js resolves to no source module', () => {
+    const { root, write } = fixture()
+    write('packages/test/empty/package.json', JSON.stringify({ name: '@test/empty' }))
+
+    expect(() => collectConfigCatalog(root)).toThrow('@test/empty: entry packages/test/empty/src/index.js has no source module.')
+  })
+
+  it('rejects recursive field spreads and dynamic object factories', () => {
+    const { root, write } = fixture()
+    const source = (fields: string) => `
+import Schema from '@deepseek-ai/schemastery'
+export interface Config { /** Visible field. */ enabled: boolean }
+${fields}
+export function apply(ctx: unknown, config: Config): void {}
+`
+    write('packages/test/provider/src/index.ts', source('const Fields = { ...Fields }; export const Config = Schema.object(Fields)'))
+    expect(() => collectConfigCatalog(root)).toThrow('cyclic schema object alias')
+    write('packages/test/provider/src/index.ts', source('const fields = () => ({}); export const Config = Schema.object({ ...fields() })'))
+    expect(() => collectConfigCatalog(root)).toThrow('object literal or const alias')
+  })
+
   it('collects every branch through a renamed named import from a public source subpath', () => {
     const { root } = fixture()
     const provider = collectConfigCatalog(root).find(entry => entry.pkg === '@test/provider')
